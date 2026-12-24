@@ -44,6 +44,21 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
 const python = process.env.ECGAI_PYTHON || join(root, ".venv", "bin", "python");
 
+// The reference values come from Python. Without an interpreter nothing below can run, so say
+// that first, and say how to name another one.
+{
+  const probe = spawnSync(python, ["-c", "pass"], { encoding: "utf8" });
+  if (probe.error) {
+    console.error(
+      `Cannot start the Python interpreter "${python}" (${probe.error.code ?? probe.error.message}).\n` +
+        "This test runs Python for the reference values. Create the environment of README.md (Quick start),\n" +
+        "or set the environment variable ECGAI_PYTHON to the python of an environment that has the packages of the project, for example:\n" +
+        "  ECGAI_PYTHON=/path/to/python node web/tests/preprocess_parity.mjs",
+    );
+    process.exit(1);
+  }
+}
+
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : fallback;

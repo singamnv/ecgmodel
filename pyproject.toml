@@ -26,6 +26,7 @@ dependencies = [
   "python-multipart",
   "pyyaml",
   "tqdm",
+  "requests",
 ]
 
 [project.optional-dependencies]

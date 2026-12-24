@@ -31,6 +31,19 @@
  *     and no bar, with the reason, in browser mode and in server mode, and are left out of the
  *     summary for screen readers; with a rhythm head that is low, has no bands or is not
  *     trained, they show their percentage and one line that says whom they apply to,
+ *   - the fixed line under the name of a row: the part that holds for any model is shown for
+ *     the placeholder, and the test results of the shipped model are added only when the
+ *     loaded metadata carries the name and date in MEASURED_ON (web/format.js), in both modes,
+ *   - the layout: the two previews stand at the top of the results, above a paragraph that says
+ *     that no real picture was tested; in a 1366 x 768 window the previews, the Rotate button
+ *     and the first number are in view together after a sample; the input panel can be read
+ *     to its end at every scroll position,
+ *   - a file that cannot be used (empty, not an image, cut in half, refused by the server):
+ *     the message is inside the window (desktop and phone), no picture, no broken picture icon
+ *     and no Rotate button stay, and the message says that the earlier result was removed,
+ *   - a picture that is much wider or taller than one page (two pages side by side, a half
+ *     page): a yellow note, which follows the Rotate button and goes with the next picture,
+ *   - the mark on every row after "Show estimates anyway",
  *   - a phone-sized window: the page scrolls to a new result (without animation when reduced
  *     motion is asked for), and the metrics table of an opened row fits its box,
  *   - the sample ECGs (web/samples/): a click on a sample button gives the same result state
@@ -51,6 +64,9 @@
  *
  * Playwright is expected to be installed globally; it is loaded with a fallback to require()
  * because Node resolves global packages (NODE_PATH) for require() but not for import.
+ *
+ * Python: <repository>/.venv/bin/python, or the interpreter named in the environment variable
+ * ECGAI_PYTHON. It needs the packages of the project (README.md, Quick start).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
@@ -60,7 +76,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { formatCut, formatProbability } from "../format.js";
+import { MEASURED_ON, ROW_SCOPE, formatCut, formatProbability, rowScope } from "../format.js";
 import { APPLIES_NOTE, SINUS_ONLY_TASKS } from "../meta.js";
 import { BMP16_ERROR } from "../preprocess.js";
 
@@ -124,10 +140,22 @@ const NON_FINITE_ERROR = "The model returned a non-finite output for this image.
 // The small print under the sample buttons (index.html, and "attribution" in samples.json).
 const SAMPLES_CREDIT = "Sample pages are drawn from PTB-XL recordings (Wagner et al., Sci Data 2020, CC BY 4.0).";
 const SAMPLE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" };
-// What the page prints in a row whose estimate does not apply to the ECG, and under the name of
-// the AF risk rows when it does (web/app.js NOT_SHOWN_NOTE and SINUS_SCOPE).
+// What the page prints in a row whose estimate does not apply to the ECG (web/app.js NOT_SHOWN_NOTE).
+// The fixed line under the name of a row is rowScope() of web/format.js; unit.mjs pins its words.
 const NOT_SHOWN_NOTE = "Not shown. This estimate is defined only for sinus rhythm ECGs. The model flags this ECG for atrial fibrillation, flutter, or paced rhythm.";
-const SINUS_SCOPE = "Applies to sinus rhythm ECGs of patients without known atrial fibrillation.";
+// Added to the message about a file that cannot be used when it took an earlier picture off the screen (web/app.js EARLIER_GONE).
+const EARLIER_GONE = "The earlier picture and its result are no longer shown.";
+// The tag on every row with a number after "Show estimates anyway" (web/app.js OVERRIDE_TAG).
+const OVERRIDE_TAG = "input check overridden";
+// The paragraph above the first row (web/index.html, id results-caveat).
+const RESULTS_CAVEAT =
+  "Not tested on real pictures. Every number below was measured on ECG pages drawn by a computer. No real photo, scan, or printout has been tested, so accuracy on your image is unknown. " +
+  "The input check does not reliably notice two ECGs in one picture, half a page, a small page in a large picture, or a page rotated by 15 to 20 degrees: " +
+  'compare "What the model sees" with one whole, upright ECG page before you read a number.';
+// The yellow note for a picture that is much wider or taller than one page (web/index.html, id shape-note).
+const SHAPE_NOTE = "Check the preview. This picture is much wider or taller than one ECG page. It may show two ECGs, half a page, or a page that does not fill the picture. The estimates below are then wrong.";
+// The limits of that note (web/app.js PAGE_SHAPE): width divided by height of the picture as the model sees it.
+const PAGE_SHAPE = { min: 0.8, max: 2.6 };
 
 // Tolerances for lossy formats, on the gray model input (0..255 levels) and on the mean of the
 // normalized tensor. Decoders may round the inverse DCT and the chroma upsampling differently
@@ -141,6 +169,21 @@ const PROBABILITY_TOLERANCE = 0.01;
 const args = process.argv.slice(2);
 const screenshotsDir = args.includes("--screenshots") ? resolve(args[args.indexOf("--screenshots") + 1]) : null;
 const headed = args.includes("--headed");
+
+// The reference values and the test server come from Python. Without an interpreter nothing
+// below can run, so say that first, and say how to name another one.
+{
+  const probe = spawnSync(python, ["-c", "pass"], { encoding: "utf8" });
+  if (probe.error) {
+    console.error(
+      `Cannot start the Python interpreter "${python}" (${probe.error.code ?? probe.error.message}).\n` +
+        "This test runs Python for the reference values and for the test server. Create the environment of README.md (Quick start),\n" +
+        "or set the environment variable ECGAI_PYTHON to the python of an environment that has the packages of the project, for example:\n" +
+        "  ECGAI_PYTHON=/path/to/python node web/tests/e2e.mjs",
+    );
+    process.exit(1);
+  }
+}
 
 const failures = [];
 const fail = (msg) => {
@@ -336,6 +379,115 @@ function panelState(page) {
       error: document.getElementById("error").hidden ? "" : document.getElementById("error").textContent,
       status: document.getElementById("status-text").textContent,
       state: document.documentElement.dataset.state,
+      previewsVisible: visible("previews"),
+      rotateVisible: visible("rotate-button"),
+      shapeNote: visible("shape-note") ? document.getElementById("shape-note").textContent.replace(/\s+/g, " ").trim() : "",
+      forced: document.getElementById("results-panel").classList.contains("is-forced"),
+    };
+  });
+}
+
+/**
+ * Where things are in the window: top and bottom of each element in CSS pixels (null when it
+ * is not drawn), the window height and the scroll position. `inside(name)` on the result says
+ * whether the whole element is in the window, and `stacked(...names)` whether the elements
+ * are all drawn and stand one under the other in that order.
+ */
+async function placeOf(page, selectors) {
+  const got = await page.evaluate((selectors) => {
+    const out = { height: window.innerHeight, width: window.innerWidth, scrollY: Math.round(window.scrollY), at: {} };
+    for (const [name, selector] of Object.entries(selectors)) {
+      const node = document.querySelector(selector);
+      if (!node || node.getClientRects().length === 0) out.at[name] = null;
+      else {
+        const r = node.getBoundingClientRect();
+        out.at[name] = { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) };
+      }
+    }
+    return out;
+  }, selectors);
+  got.inside = (name) => got.at[name] !== null && got.at[name].top >= 0 && got.at[name].bottom <= got.height && got.at[name].left >= 0 && got.at[name].right <= got.width;
+  got.stacked = (...names) => names.every((name) => got.at[name] !== null) && names.slice(1).every((name, i) => got.at[names[i]].bottom <= got.at[name].top);
+  return got;
+}
+
+/** Wait until the page has stopped scrolling (a smooth scroll takes a few hundred milliseconds). */
+async function settleScroll(page) {
+  let last = -1;
+  for (let i = 0; i < 40; i++) {
+    const now = await page.evaluate(() => window.scrollY);
+    if (now === last) return;
+    last = now;
+    await page.waitForTimeout(100);
+  }
+}
+
+/**
+ * Hand a file to the page that it must refuse, and wait for the message. Returns the state
+ * around the results and whether a new result was stored.
+ */
+async function giveRefused(page, file) {
+  const before = await currentRun(page);
+  await page.evaluate(() => (document.getElementById("error").hidden = true)); // a message of an earlier file must not end the wait
+  await page.setInputFiles("#file-input", file);
+  await page.waitForFunction((b) => !document.getElementById("error").hidden || (window.__ecgLast?.runId ?? 0) > b, before, { timeout: 30000 });
+  await settleScroll(page);
+  const state = await panelState(page);
+  return { ...state, ran: (await currentRun(page)) > before };
+}
+
+/**
+ * Build a PNG in the page. From a picture file: "pair" puts the picture twice side by side,
+ * "half" keeps its left half. Without a file, "dark": a wide dark picture with gray bars
+ * (1350 x 500), which is not blank and which the brightness rule of the placeholder model
+ * turns away. Returns the bytes.
+ */
+async function composePicture(page, bytes, type, how) {
+  const b64 = await page.evaluate(
+    async ({ b64, type, how }) => {
+      const canvas = document.createElement("canvas");
+      if (how === "dark") {
+        canvas.width = 1350;
+        canvas.height = 500;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "rgb(10, 10, 10)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "rgb(90, 90, 90)";
+        for (let i = 0; i < 9; i++) ctx.fillRect(50 + i * 145, 60, 70, 380);
+        return canvas.toDataURL("image/png").split(",")[1];
+      }
+      const bin = atob(b64);
+      const data = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+      const bitmap = await createImageBitmap(new Blob([data], { type }));
+      canvas.width = how === "pair" ? bitmap.width * 2 : Math.floor(bitmap.width / 2);
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0);
+      if (how === "pair") ctx.drawImage(bitmap, bitmap.width, 0);
+      return canvas.toDataURL("image/png").split(",")[1];
+    },
+    { b64: bytes ? Buffer.from(bytes).toString("base64") : "", type, how },
+  );
+  return Buffer.from(b64, "base64");
+}
+
+/** Hand bytes to the page as a chosen file and wait for the new result. */
+async function giveBytes(page, name, bytes, type) {
+  const previous = await currentRun(page);
+  await page.setInputFiles("#file-input", { name, mimeType: type, buffer: bytes });
+  return nextResult(page, previous);
+}
+
+/** The band labels on screen, and the colors the chips and the bars are drawn in. */
+function bandColors(page) {
+  return page.evaluate(() => {
+    const distinct = (selector, read) => [...new Set([...document.querySelectorAll(selector)].map(read))];
+    return {
+      bands: distinct(".rows .row .chip", (n) => n.textContent),
+      chips: distinct(".rows .row .chip", (n) => getComputedStyle(n).backgroundColor),
+      bars: distinct(".rows .row .bar-fill", (n) => getComputedStyle(n).backgroundColor),
+      tagsVisible: [...document.querySelectorAll(".rows .row .row-flag")].every((n) => n.getClientRects().length > 0),
     };
   });
 }
@@ -453,6 +605,7 @@ function renderedRows(page) {
       barWidth: li.querySelector(".bar-fill").style.width,
       barVisible: li.querySelector(".bar").getClientRects().length > 0,
       scope: li.querySelector(".row-scope")?.textContent ?? null,
+      flag: li.querySelector(".row-flag")?.textContent ?? null,
       applies: li.dataset.applies ?? "",
       hiddenText: li.querySelector("summary .visually-hidden")?.textContent ?? null,
     })),
@@ -584,7 +737,19 @@ async function main() {
       uploadHint: document.querySelector("#dropzone .hint").textContent,
       pictureRules: [...document.querySelectorAll("#picture-rules li")].map((li) => li.textContent),
       privacyIds: document.getElementById("privacy-ids").textContent,
-      previewsHint: document.querySelector(".previews-hint").textContent,
+      previewsHint: document.querySelector(".previews-hint").textContent.replace(/\s+/g, " ").trim(),
+      caveat: document.getElementById("results-caveat").textContent.replace(/\s+/g, " ").trim(),
+      unavailableHint: document.querySelector("#unavailable-block .hint").textContent.replace(/\s+/g, " ").trim(),
+      // Document order inside the results panel: previews, note about the input, note about the shape, caveat, first row.
+      order: ["previews", "input-note", "shape-note", "results-caveat", "rows-target"].map((id) => {
+        const node = document.getElementById(id);
+        return { id, inPanel: document.getElementById("results-panel").contains(node), before: [...document.querySelectorAll("#previews, #input-note, #shape-note, #results-caveat, #rows-target")].indexOf(node) };
+      }),
+      errorPlace: {
+        inInputPanel: document.querySelector(".input-panel").contains(document.getElementById("error")),
+        afterDropzone: document.getElementById("dropzone").nextElementSibling?.id ?? "",
+      },
+      touchText: [...document.querySelectorAll("#dropzone p")].map((p) => p.textContent.replace(/\s+/g, " ").trim()),
       explainItems: [...document.querySelectorAll(".explain > li")].map((li) => li.textContent.replace(/\s+/g, " ").trim()),
       inputCheckFact: document.querySelector('[data-fact="input check"]')?.textContent ?? "",
       explain: document.querySelector(".explain").textContent,
@@ -609,7 +774,26 @@ async function main() {
       check(texts.pictureRules.some((line) => pattern.test(line)), `the rules next to the upload box do not say: ${what} (${JSON.stringify(texts.pictureRules)})`);
     }
     check(texts.pictureRules.length === 5, `expected 5 picture rules next to the upload box, found ${texts.pictureRules.length}`);
-    check(/input check may not notice a turned page/.test(texts.previewsHint), `the hint under the previews does not warn about turned pages: ${texts.previewsHint}`);
+    check(
+      texts.previewsHint ===
+        "Check the right-hand picture before you read the numbers: one whole ECG page, upright, straight, and legible. Do not rely on the input check to notice a sideways or upside-down page: it was tested on generated pages only. If the preview is not upright, use Rotate. If part of the page is missing or unreadable, crop or retake the image.",
+      `the hint under the previews is: ${texts.previewsHint}`,
+    );
+    // The previews stand in the results panel, above the paragraph about real pictures, which stands above the first row.
+    check(texts.order.every((o, i) => o.inPanel && o.before === i), `the results panel does not hold, in this order, the previews, the two notes, the caveat and the rows: ${JSON.stringify(texts.order)}`);
+    check(texts.caveat === RESULTS_CAVEAT, `the paragraph above the first row is: ${texts.caveat}`);
+    // The message box stands right under the upload box, where the buttons are.
+    check(texts.errorPlace.inInputPanel && texts.errorPlace.afterDropzone === "error", `the message box is not directly under the upload box: ${JSON.stringify(texts.errorPlace)}`);
+    check(texts.touchText.some((t) => /Real photos have not been tested yet\.$/.test(t)), `the upload box does not say that real photos are untested: ${JSON.stringify(texts.touchText)}`);
+    // The hint above "Not available in this model" names, in a clinician's words, targets that are in that list, and no other.
+    {
+      const words = { lvsd: "heart failure", hcm: "hypertrophic cardiomyopathy", amyloid: "cardiac amyloidosis" };
+      const missing = meta.tasks.filter((t) => t.group !== "aux" && !t.trained && Object.hasOwn(words, t.key)).map((t) => words[t.key]);
+      const present = meta.tasks.filter((t) => t.trained && Object.hasOwn(words, t.key)).map((t) => words[t.key]);
+      check(missing.length > 0 && missing.every((w) => texts.unavailableHint.toLowerCase().includes(w)), `the hint above the missing targets does not name ${JSON.stringify(missing)}: ${texts.unavailableHint}`);
+      check(present.every((w) => !texts.unavailableHint.toLowerCase().includes(w)), `the hint above the missing targets names a target this model has (${JSON.stringify(present)}): ${texts.unavailableHint}`);
+      check(/ (is|are) not predicted\. These were not trained in this model, because no open dataset carries the label\. A missing row is not a negative result\.$/.test(texts.unavailableHint), `the hint above the missing targets is: ${texts.unavailableHint}`);
+    }
     check(/^Crop or cover the patient's name and numbers before you share a picture or send one to a server API\.$/.test(texts.privacyIds), `the privacy note does not ask to cover patient names and numbers: ${texts.privacyIds}`);
     check(
       (await serverPage.evaluate(() => document.getElementById("privacy-ids").textContent)) === texts.privacyIds,
@@ -631,20 +815,21 @@ async function main() {
     {
       const last = texts.explainItems.at(-1);
       for (const [what, pattern] of [
-        ["two ECGs in one picture", /One ECG per picture\. Two ECGs in one picture are not detected/],
+        ["two ECGs in one picture", /One ECG per picture\. Two ECGs in one picture are usually not detected/],
         ["a small page", /fills the picture\. A page that covers half of the picture width or less/],
         ["rotation of more than about 10 degrees", /More than about 10 degrees of rotation makes the estimates worse/],
-        ["turned pages", /sideways or upside-down page must be turned with the Rotate button\. The input check may not notice a turned page/],
-        ["gain and speed", /10 mm\/mV and 25 mm\/s\. The model does not read the calibration pulse\. Other gains shift the voltage findings, and other speeds weaken the rhythm findings/],
+        ["turned pages", /The page is upright\. Do not rely on the input check to notice a sideways or upside-down page: it was tested on generated pages only\. If the preview is not upright, use Rotate\./],
+        ["gain and speed", /10 mm\/mV and 25 mm\/s\. The model does not read the calibration pulse\. Other gains shift the voltage findings\. At 50 mm\/s atrial fibrillation is under-read and first degree AV block is over-read\./],
         ["missing leads", /All 12 leads are in view\. The input check does not reliably notice missing leads/],
         ["faint traces", /traces are clearly darker than the grid/],
       ]) {
         check(pattern.test(last), `the last item of "How to read these numbers" does not cover ${what}: ${last}`);
       }
       check(/can pass the check and get worse or wrong estimates without a warning/.test(last), "the last item does not say that a picture can pass the check without a warning");
+      check(!/may not notice a turned page|other speeds weaken/.test(texts.explain + texts.previewsHint), "the page still carries the old sentences about turned pages or other speeds");
     }
     check(/accepted 99\.1% of 4,000 ECG pages/.test(texts.inputCheckFact) && /generated examples/.test(texts.inputCheckFact), `the About section does not describe the input check: ${texts.inputCheckFact}`);
-    check(/High can stand next to a percentage of 1% or 2%/.test(texts.explain), "the explanation does not say that High can stand next to a small percentage");
+    check(/High can stand next to a percentage of only a few percent/.test(texts.explain) && !/1% or 2%/.test(texts.explain), "the explanation does not say that High can stand next to a percentage of only a few percent");
     check(texts.appFlag === "started", "app.js did not set the started flag for the startup check");
     {
       const idle = await panelState(page);
@@ -652,13 +837,107 @@ async function main() {
       check(!idle.noteVisible && idle.hintVisible && idle.idle && idle.runInfo === "", `unexpected idle state: ${JSON.stringify(idle)}`);
       check(idleRows.rows.every((r) => r.percent === "" && r.band === null && r.note === null), "rows show values before any image");
       check(idleRows.rows.every((r) => r.applies === "" && r.hiddenText === "no result yet"), "idle rows are marked as not applicable, or do not say 'no result yet'");
-      // The occlusion MI row says what it is calibrated to, also before any image.
+      // Rows with a fixed line under the name say what the estimate is for, also before any
+      // image. The placeholder is not the model whose test results the lines quote, so only
+      // the part that holds for any model is shown (web/format.js ROW_SCOPE, "always"). The
+      // placeholder stores cuts for the acute MI pattern row, so that row gets a band and its
+      // line does not start with "No band".
+      const withLine = expectedRows.filter((key) => Object.hasOwn(ROW_SCOPE, key));
+      check(JSON.stringify(withLine) === JSON.stringify(["omi", "acute_mi", "acute_mi_pattern"]), `rows of the placeholder with a fixed line: ${JSON.stringify(withLine)}`);
+      for (const r of idleRows.rows) {
+        const want = Object.hasOwn(ROW_SCOPE, r.key) ? ROW_SCOPE[r.key].always : null;
+        check(r.scope === want && (want === null || want === rowScope(r.key, meta)), `placeholder model, row ${r.key}: the line under the name is ${JSON.stringify(r.scope)}, expected ${JSON.stringify(want)}`);
+        check(r.flag === null, `row ${r.key} is tagged "${r.flag}" before any image`);
+      }
       const omi = idleRows.rows.find((r) => r.key === "omi");
-      check(
-        omi?.scope === "Calibrated to patients sent to angiography, where about 1 in 10 ECGs is an occlusion MI. A high value mostly means that an acute MI is likely.",
-        `the occlusion MI row does not say what it is calibrated to: ${omi?.scope}`,
-      );
-      check(idleRows.rows.filter((r) => r.scope !== null).length === 1, "another row than occlusion MI carries a scope line with the placeholder model");
+      check(/^Calibrated to ECGs taken within 24 hours before angiography at one hospital/.test(omi?.scope ?? "") && /A low value excludes nothing\.$/.test(omi?.scope ?? ""), `the occlusion MI row does not say what it is calibrated to: ${omi?.scope}`);
+      check(idleRows.rows.every((r) => !/test ECGs/.test(r.scope ?? "")), "a row quotes test results of the shipped model although the placeholder is loaded");
+      // The "Type" line of an opened row. The occlusion MI label is a finding at angiography
+      // after the ECG, so that row must not say "present at the time of the ECG".
+      {
+        const types = await page.evaluate(() =>
+          [...document.querySelectorAll("#results-panel .rows .row[data-key]")].map((li) => {
+            const term = [...li.querySelectorAll(".row-details dt")].find((node) => node.textContent === "Type");
+            return [li.dataset.key, term?.nextElementSibling?.textContent ?? null];
+          }),
+        );
+        const kindOf = Object.fromEntries(meta.tasks.map((t) => [t.key, t.kind]));
+        const wantType = (key) => (key === "omi" ? "Finding at angiography within 24 hours after the ECG" : kindOf[key] === "risk" ? "Risk of a future event" : "Condition or finding present at the time of the ECG");
+        check(types.length === expectedRows.length && types.some(([key]) => key === "omi"), `the rows with a "Type" line are ${JSON.stringify(types.map(([key]) => key))}`);
+        for (const [key, text] of types) check(text === wantType(key), `the "Type" line of the opened row ${key} is ${JSON.stringify(text)}, expected ${JSON.stringify(wantType(key))}`);
+      }
+      check(!idle.previewsVisible && !idle.rotateVisible && idle.shapeNote === "" && !idle.forced, `before any image the page shows previews, the Rotate button, the shape note or the override mark: ${JSON.stringify(idle)}`);
+      for (const [mode, target] of [["browser", page], ["server", serverPage]]) {
+        const got = await renderedRows(target);
+        check(JSON.stringify(got.rows.map((r) => [r.key, r.scope])) === JSON.stringify(idleRows.rows.map((r) => [r.key, r.scope])), `${mode} mode: the lines under the row names differ from browser mode`);
+      }
+    }
+
+    // The same lines when the loaded metadata is the export that MEASURED_ON names: the test
+    // results measured on that export are added. Checked with the placeholder's metadata under
+    // that name and date, in which the two AF risk heads are marked as trained too, in browser
+    // mode (model/model_meta.json) and in server mode (api/meta).
+    {
+      const named = structuredClone(meta);
+      Object.assign(named, MEASURED_ON);
+      const donor = named.tasks.find((t) => t.key === "paced");
+      for (const t of named.tasks) {
+        if (!Object.hasOwn(ROW_SCOPE, t.key) || t.trained) continue;
+        // A head the placeholder does not have: marked as trained, with borrowed numbers (as reference.py does for the sinus rule).
+        Object.assign(t, { trained: true, calibration: { a: 1.0, b: 0.0 }, metrics: structuredClone(donor.metrics), thresholds: structuredClone(donor.thresholds), train_sources: [...donor.train_sources] });
+      }
+      const keys = named.tasks.filter((t) => Object.hasOwn(ROW_SCOPE, t.key)).map((t) => t.key);
+      check(keys.length === Object.keys(ROW_SCOPE).length, `the placeholder metadata does not hold every row with a fixed line: ${JSON.stringify(keys)}`);
+      for (const [mode, url, pattern] of [["browser", `${base}/`, "**/model/model_meta.json"], ["server", `${base}/?server=1`, "**/api/meta"]]) {
+        const namedPage = await openApp(context, url, (pg) => pg.route(pattern, (route) => route.fulfill({ json: named })));
+        const rows = (await renderedRows(namedPage)).rows;
+        for (const key of keys) {
+          const got = rows.find((r) => r.key === key)?.scope;
+          check(got === rowScope(key, named), `${mode} mode, metadata named like the shipped model: the line of ${key} is ${JSON.stringify(got)}`);
+          if (ROW_SCOPE[key].shipped) check(got?.endsWith(` ${ROW_SCOPE[key].shipped}`) === true, `${mode} mode, metadata named like the shipped model: the line of ${key} lacks the measured part`);
+        }
+        check(rows.filter((r) => r.scope !== null).length === keys.length, `${mode} mode, metadata named like the shipped model: ${rows.filter((r) => r.scope !== null).length} rows carry a line, expected ${keys.length}`);
+        // One day later, or another name: the measured part is gone.
+        await namedPage.close();
+      }
+      const later = structuredClone(named);
+      later.created_utc = "2031-01-01T00:00:00Z";
+      const laterPage = await openApp(context, `${base}/`, (pg) => pg.route("**/model/model_meta.json", (route) => route.fulfill({ json: later })));
+      const laterRows = (await renderedRows(laterPage)).rows;
+      check(keys.every((key) => laterRows.find((r) => r.key === key)?.scope === ROW_SCOPE[key].always), "a later export under the same name still shows the test results of the earlier one");
+      // "No band: too few examples." belongs to a row without cuts. The metadata above stores
+      // cuts for every row, so each row with a number gets a band chip and no line may say
+      // "No band". Without cuts for the two rare labels (as in the shipped model) their lines
+      // start with that sentence and the rows get no chip.
+      {
+        const rare = keys.filter((key) => ROW_SCOPE[key].noBand);
+        check(JSON.stringify(rare) === JSON.stringify(["acute_mi_pattern", "low_voltage"]), `rows that can say "No band": ${JSON.stringify(rare)}`);
+        await chooseFile(laterPage, join(fixturesDir, "photo.jpg"));
+        const withCuts = (await renderedRows(laterPage)).rows.filter((r) => rare.includes(r.key));
+        check(
+          withCuts.length === rare.length && withCuts.every((r) => r.band !== null && r.scope === ROW_SCOPE[r.key].always && !/No band/.test(r.scope)),
+          `a model with cuts for the rare labels: the rows are ${JSON.stringify(withCuts.map((r) => [r.key, r.band, r.scope]))}`,
+        );
+        const bare = structuredClone(later);
+        for (const t of bare.tasks) if (rare.includes(t.key)) t.thresholds = null;
+        const barePage = await openApp(context, `${base}/`, (pg) => pg.route("**/model/model_meta.json", (route) => route.fulfill({ json: bare })));
+        const idleBare = (await renderedRows(barePage)).rows.filter((r) => rare.includes(r.key));
+        check(
+          idleBare.length === rare.length && idleBare.every((r) => r.scope === `No band: too few examples. ${ROW_SCOPE[r.key].always}` && r.scope === rowScope(r.key, bare)),
+          `a model without cuts for the rare labels: the idle lines are ${JSON.stringify(idleBare.map((r) => [r.key, r.scope]))}`,
+        );
+        await chooseFile(barePage, join(fixturesDir, "photo.jpg"));
+        const shownBare = (await renderedRows(barePage)).rows.filter((r) => rare.includes(r.key));
+        check(
+          shownBare.length === rare.length && shownBare.every((r) => r.percent.endsWith("%") && r.band === null && r.scope.startsWith("No band: too few examples. ")),
+          `a model without cuts for the rare labels: with a result the rows are ${JSON.stringify(shownBare.map((r) => [r.key, r.percent, r.band, r.scope]))}`,
+        );
+        await barePage.close();
+      }
+      await laterPage.close();
+      console.log(`row lines: ${keys.length} rows carry a fixed line; the test results of "${MEASURED_ON.model_name}" (${MEASURED_ON.created_utc}) are added only for metadata with that name and date (browser and server mode)`);
+    }
+    {
       check(!(await page.isVisible("#rotate-button")), "the Rotate button is visible before any image");
     }
 
@@ -816,6 +1095,8 @@ async function main() {
 
     // Truncated files: the browser must refuse them like the server does, not score the part
     // that happens to decode.
+    let pictureOnScreen = (await panelState(page)).previewsVisible; // the last test image
+    check(pictureOnScreen, "no picture is on screen before the truncated files");
     for (const fx of FIXTURES.filter((f) => ["large.png", "photo.jpg", "lossless.webp", "screen.gif", "screen.bmp"].includes(f.file))) {
       const bytes = readFileSync(join(fixturesDir, fx.file));
       const cut = bytes.subarray(0, Math.floor(bytes.length / 2));
@@ -829,12 +1110,16 @@ async function main() {
       const rows = await renderedRows(page);
       check(rows.rows.every((r) => r.percent === "" && r.band === null && r.note === null && r.barWidth === "0%"), `${fx.file} cut in half: the rows still show the previous image's values`);
       check(after.idle && after.hintVisible && after.runInfo === "" && after.announcer === "" && after.modelEmpty && !after.noteVisible, `${fx.file} cut in half: the results were not reset (${JSON.stringify(after)})`);
+      // No picture of the broken file and no Rotate button stay. The message says when an earlier picture was taken away.
+      check(!after.previewsVisible && !after.rotateVisible, `${fx.file} cut in half: the previews or the Rotate button are still shown`);
+      check(got.error.endsWith(EARLIER_GONE) === pictureOnScreen, `${fx.file} cut in half, ${pictureOnScreen ? "with" : "without"} an earlier picture: the message is "${got.error}"`);
+      pictureOnScreen = false;
       const form = new FormData();
       form.append("image", new Blob([cut], { type: fx.type }), fx.file);
       const api = await fetch(`${base}/api/predict`, { method: "POST", body: form });
       check(api.status === 400, `${fx.file} cut in half: the server answered ${api.status}, expected 400`);
     }
-    console.log("truncated files (PNG, JPEG, WebP, GIF, BMP): rejected by the browser and by the server, previous results cleared");
+    console.log("truncated files (PNG, JPEG, WebP, GIF, BMP): rejected by the browser and by the server; previous results, previews and Rotate button cleared");
 
     // A BMP with 16 bits per pixel: decoders widen its 5 and 6 bit channels in different ways,
     // so the page and the server both refuse it, with the same words.
@@ -850,18 +1135,20 @@ async function main() {
       const refusedPage = await openApp(context, `${base}/?server=1`);
       for (const [mode, target] of [["browser", page], ["server", refusedPage]]) {
         await chooseFile(target, join(fixturesDir, "screen.bmp")); // a 24-bit BMP works, and leaves a result on screen
-        const before = await currentRun(target);
-        await target.setInputFiles("#file-input", join(fixturesDir, "bmp16.bmp"));
-        await target.waitForFunction((b) => !document.getElementById("error").hidden || window.__ecgLast.runId > b, before, { timeout: 30000 });
-        const state = await panelState(target);
+        const state = await giveRefused(target, join(fixturesDir, "bmp16.bmp"));
         const rows = await renderedRows(target);
-        check((await currentRun(target)) === before && state.error === BMP16_ERROR && state.state === "ready", `${mode} mode, 16-bit BMP: ${JSON.stringify([state.error, state.state])}`);
+        // The same words as the server, and one sentence more: the picture that was on screen is gone.
+        check(!state.ran && state.error === `${BMP16_ERROR} ${EARLIER_GONE}` && state.state === "ready", `${mode} mode, 16-bit BMP: ${JSON.stringify([state.error, state.state])}`);
         check(rows.rows.every((r) => r.percent === "" && r.band === null) && state.idle && state.modelEmpty, `${mode} mode, 16-bit BMP: the previous image's values are still shown`);
+        check(!state.previewsVisible && !state.rotateVisible, `${mode} mode, 16-bit BMP: the previews or the Rotate button are still shown`);
+        // Once more, now without a picture on screen: the message is the server's, word for word.
+        const again = await giveRefused(target, join(fixturesDir, "bmp16.bmp"));
+        check(!again.ran && again.error === BMP16_ERROR && !again.previewsVisible && !again.rotateVisible, `${mode} mode, 16-bit BMP without an earlier picture: ${JSON.stringify([again.error, again.previewsVisible, again.rotateVisible])}`);
       }
       check(refusedPage.requests.some((r) => r.method === "POST" && r.url.includes("/api/predict")), "server mode, 16-bit BMP: the file was not sent to the server");
       await refusedPage.close();
       check(/16 bits per pixel/.test(BMP16_ERROR) && /PNG/.test(BMP16_ERROR), "the 16-bit BMP message does not say what to do");
-      console.log("16-bit BMP: refused by the page (both modes) and by the server (400) with the same message");
+      console.log("16-bit BMP: refused by the page (both modes) and by the server (400) with the same message; no picture and no Rotate button stay");
     }
 
     // A result on screen is cleared the moment a new image is accepted, before the new run has
@@ -941,17 +1228,33 @@ async function main() {
       check(/on its side or is upside down, turn it with the Rotate button/.test(state.noteText), `${mode} mode: the note does not point to the Rotate button for a turned page: ${state.noteText}`);
       check(state.showAnywayVisible, `${mode} mode: a non-ECG image does not offer "Show estimates anyway"`);
       check(rows.rows.every((r) => r.percent === "" && r.band === null && r.note === null && r.barWidth === "0%"), `${mode} mode: a non-ECG image shows percentages or bands`);
+      check(!state.forced && rows.rows.every((r) => r.flag === null), `${mode} mode: a non-ECG image is marked as overridden before the button was used`);
       await target.click("#show-anyway");
       state = await panelState(target);
       rows = await renderedRows(target);
       check(rows.rows.every((r) => r.percent.endsWith("%")), `${mode} mode: "Show estimates anyway" did not show the percentages`);
+      // The override stays visible on the rows themselves, for when the note has scrolled away:
+      // every row with a number is tagged, and the chips and bars lose their band colors.
+      {
+        const marks = await bandColors(target);
+        check(state.forced && rows.rows.every((r) => r.flag === OVERRIDE_TAG) && marks.tagsVisible, `${mode} mode: after the override the rows are tagged ${JSON.stringify(rows.rows.map((r) => r.flag))}`);
+        check(marks.chips.length === 1 && marks.bars.length === 1, `${mode} mode: after the override the chips and bars still carry band colors (${JSON.stringify(marks)})`);
+        const firstTag = await placeOf(target, { name: ".rows .row .row-name", tag: ".rows .row .row-flag", bar: ".rows .row .bar" });
+        check(firstTag.stacked("name", "tag", "bar"), `${mode} mode: the override tag does not stand between the name and the bar (${JSON.stringify(firstTag.at)})`);
+      }
       check(state.noteVisible && state.noteKind === "forced" && !state.showAnywayVisible && /because you asked/.test(state.noteText), `${mode} mode: after the override the note is ${JSON.stringify(state)}`);
       check(await target.evaluate(() => document.activeElement === document.getElementById("results-title")), `${mode} mode: keyboard focus was lost after the override`);
       // The override belongs to that result only: the next image is checked again.
       await chooseFile(target, join(fixturesDir, "not_ecg.png"));
-      check((await renderedRows(target)).rows.every((r) => r.percent === ""), `${mode} mode: the override carried over to the next image`);
+      check((await renderedRows(target)).rows.every((r) => r.percent === "" && r.flag === null) && !(await panelState(target)).forced, `${mode} mode: the override carried over to the next image`);
+      // A picture that passes the check is drawn as usual: no tag, and the chips have the colors of their bands.
+      await chooseFile(target, join(fixturesDir, "photo.jpg"));
+      const usual = await bandColors(target);
+      const usualRows = (await renderedRows(target)).rows;
+      check(usualRows.every((r) => r.percent.endsWith("%") && r.flag === null) && !(await panelState(target)).forced, `${mode} mode: a usable picture after an override is still marked`);
+      check(usual.bands.length < 2 || usual.chips.length > 1, `${mode} mode: a usual result draws the bands ${JSON.stringify(usual.bands)} in one chip color`);
     }
-    console.log("non-ECG image: no percentages until \"Show estimates anyway\" is used (browser and server mode)");
+    console.log("non-ECG image: no percentages until \"Show estimates anyway\" is used; then every row is tagged and the band colors are muted (browser and server mode)");
 
     // Rotate button, browser mode: each click turns the image 90 degrees clockwise and reruns.
     {
@@ -1083,7 +1386,7 @@ async function main() {
         } else {
           for (const r of risk) {
             check(r.percent.endsWith("%") && r.band !== null && r.barVisible && r.applies === "", `${label}: ${r.key} applies, but the row shows ${JSON.stringify([r.percent, r.band, r.barVisible, r.applies])}`);
-            check(r.scope === SINUS_SCOPE && r.note !== null && r.note !== NOT_SHOWN_NOTE, `${label}: ${r.key} applies, the row says ${JSON.stringify([r.scope, r.note])}`);
+            check(r.scope === ROW_SCOPE[r.key].always && r.note !== null && r.note !== NOT_SHOWN_NOTE, `${label}: ${r.key} applies, the row says ${JSON.stringify([r.scope, r.note])}`);
           }
           check(state.announcer.includes(`Analysis complete, ${predictions.length} estimates.`) && !/not shown/.test(state.announcer), `${label}: the summary for screen readers is: ${state.announcer}`);
           check(/High band: [^.]*/.exec(state.announcer)?.[0].includes(riskResults[0].name) === true, `${label}: the summary for screen readers does not name ${riskResults[0].key} in the high band: ${state.announcer}`);
@@ -1098,7 +1401,9 @@ async function main() {
         const rulePage = await openApp(context, `${base}/`, (pg) => pg.route("**/model/model_meta.json", (route) => route.fulfill({ json: changed })));
         // Before any image the AF risk rows say whom they apply to, and nothing is marked.
         const idle = (await renderedRows(rulePage)).rows.filter(isRisk);
-        check(idle.length === SINUS_ONLY_TASKS.length && idle.every((r) => r.scope === SINUS_SCOPE && r.applies === "" && r.note === null && r.percent === ""), `sinus rule, case ${name}: the idle AF risk rows are ${JSON.stringify(idle)}`);
+        check(idle.length === SINUS_ONLY_TASKS.length && idle.every((r) => r.scope === ROW_SCOPE[r.key].always && r.applies === "" && r.note === null && r.percent === ""), `sinus rule, case ${name}: the idle AF risk rows are ${JSON.stringify(idle)}`);
+        // Each row has its own line: the two differ in the time span, and both say that the flag can miss.
+        check(idle[0]?.scope !== idle[1]?.scope && idle.every((r) => /Check the rhythm yourself/.test(r.scope ?? "") && /that flag can miss/.test(r.scope ?? "")), `sinus rule, case ${name}: the lines of the AF risk rows are ${JSON.stringify(idle.map((r) => r.scope))}`);
         const last = await chooseFile(rulePage, picture);
         check(last.input.usable === true, `sinus rule, case ${name}: the test picture did not pass the input check`);
         seen[name] = await checkRule(rulePage, `sinus rule, case ${name} (browser mode)`, last, fires);
@@ -1190,16 +1495,55 @@ async function main() {
         const title = document.getElementById("results-title").getBoundingClientRect();
         return title.top >= 0 && title.bottom <= window.innerHeight;
       }, null, { timeout: 10000 }).catch(() => {});
+      await settleScroll(phonePage); // an animated scroll is still under way when the heading comes into view
       const after = await place();
       check(after.top >= 0 && after.bottom <= after.height && after.scrollY > 0, `phone, ${reducedMotion}: after the run the results heading is at ${Math.round(after.top)} px in a window of ${after.height} px`);
       check(after.scrolls.length === 1 && after.scrolls[0].behavior === (reducedMotion === "reduce" ? "auto" : "smooth"), `phone, ${reducedMotion}: the scroll calls were ${JSON.stringify(after.scrolls)}`);
       check(after.overflow <= 0, `phone, ${reducedMotion}: the page is ${after.overflow} px wider than the window`);
+      // The two previews and the Rotate button stand right under the heading, in the same window.
+      {
+        const at = await placeOf(phonePage, { previews: "#previews", rotate: "#rotate-button", model: "#model-figure" });
+        check(after.scrolls[0]?.id === "results-panel" && at.inside("rotate") && at.inside("model"), `phone, ${reducedMotion}: after the run the previews and the Rotate button are at ${JSON.stringify(at.at)} in a window of ${at.height} px`);
+      }
       await rotateOnce(phonePage);
       const turned = await place();
       check(turned.scrolls.length === after.scrolls.length, `phone, ${reducedMotion}: a turn with the Rotate button scrolled the page (${JSON.stringify(turned.scrolls)})`);
+      // A file the page cannot use, given while the results fill the window: the page goes back
+      // to the message under the buttons, so the refusal cannot be missed.
+      {
+        const refused = await giveRefused(phonePage, { name: "empty.png", mimeType: "image/png", buffer: Buffer.alloc(0) });
+        const at = await placeOf(phonePage, { error: "#error", buttons: "#choose-button" });
+        const scrolls = await phonePage.evaluate(() => window.__scrolls);
+        check(refused.error === `The file is empty. ${EARLIER_GONE}` && !refused.ran, `phone, ${reducedMotion}: an empty file gave ${JSON.stringify([refused.error, refused.ran])}`);
+        check(at.inside("error") && at.stacked("buttons", "error"), `phone, ${reducedMotion}: the message about a refused file is at ${JSON.stringify(at.at)} in a window of ${at.height} px`);
+        check(scrolls.length === after.scrolls.length + 1 && scrolls.at(-1).id === "error" && scrolls.at(-1).behavior === (reducedMotion === "reduce" ? "auto" : "smooth"), `phone, ${reducedMotion}: the scroll calls after a refused file were ${JSON.stringify(scrolls)}`);
+        check(!refused.previewsVisible && !refused.rotateVisible && refused.idle, `phone, ${reducedMotion}: after a refused file the page still shows ${JSON.stringify([refused.previewsVisible, refused.rotateVisible, refused.idle])}`);
+      }
       if (reducedMotion === "reduce") {
         if (screenshotsDir) await phonePage.screenshot({ path: join(screenshotsDir, "phone_after_run.png") });
-        console.log(`phone window (390 x 664): the results heading moves from ${Math.round(before.top)} px to ${Math.round(after.top)} px after a run; scroll "${after.scrolls[0]?.behavior}" with reduced motion, "smooth" without`);
+        console.log(`phone window (390 x 664): the results heading moves from ${Math.round(before.top)} px to ${Math.round(after.top)} px after a run, with the previews and the Rotate button in view; scroll "${after.scrolls[0]?.behavior}" with reduced motion, "smooth" without; the message about a refused file is scrolled into view`);
+      }
+      // "Show estimates anyway" on a phone: the page stays where the button was tapped. The
+      // heading takes the keyboard focus, and it stands above the previews: a scroll to it would
+      // push the note and the numbers that were asked for below the window.
+      {
+        await chooseFile(phonePage, join(fixturesDir, "not_ecg.png"));
+        await settleScroll(phonePage);
+        await phonePage.locator("#show-anyway").scrollIntoViewIfNeeded();
+        await settleScroll(phonePage);
+        const spots = { title: "#results-title", note: "#input-note", button: "#show-anyway", firstNumber: "#results-panel .rows .row .row-pct" };
+        const asked = await placeOf(phonePage, spots);
+        check(asked.inside("button") && !asked.inside("title"), `phone, ${reducedMotion}: the test expected the button "Show estimates anyway" in the window and the heading above it (${JSON.stringify(asked.at)})`);
+        await phonePage.tap("#show-anyway");
+        await settleScroll(phonePage);
+        const shown = await placeOf(phonePage, spots);
+        const state = await panelState(phonePage);
+        check(state.noteKind === "forced" && (await phonePage.evaluate(() => document.activeElement === document.getElementById("results-title"))), `phone, ${reducedMotion}: after the override the note is "${state.noteKind}" or the keyboard focus is not on the heading`);
+        check(
+          shown.scrollY === asked.scrollY && shown.inside("note") && shown.at.note.top === asked.at.note.top,
+          `phone, ${reducedMotion}: "Show estimates anyway" moved the page from ${asked.scrollY} px to ${shown.scrollY} px; the note is at ${JSON.stringify(shown.at.note)} and the first number at ${JSON.stringify(shown.at.firstNumber)} in a window of ${shown.height} px`,
+        );
+        if (reducedMotion === "reduce") console.log(`phone window (390 x 664): "Show estimates anyway" leaves the page in place (${shown.scrollY} px), with the note at ${shown.at.note?.top} px and the first number at ${shown.at.firstNumber?.top} px`);
       }
       await phone.close();
     }
@@ -1243,6 +1587,187 @@ async function main() {
       check(cut.length === 0, `desktop window: the metrics table is cut off in ${cut.length} rows, for example ${JSON.stringify(cut[0])}`);
       console.log(`desktop window (1280 x 900): ${tables.tables.length} metrics tables fit their box (widest content ${Math.max(...tables.tables.map((t) => t.scrollWidth))} px in ${tables.tables[0]?.clientWidth} px), no scroll after a run`);
       await widePage.close();
+    }
+
+    // A laptop window (1366 x 768). The user must see the model's picture before a number, so
+    // after a sample the heading, both previews, the Rotate button and the first number stand
+    // in the window together. A refused file shows its message inside the window. The input
+    // panel, which stays in view while the results scroll, can be read to its end.
+    {
+      const laptop = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+      const lap = await openApp(laptop, `${base}/`);
+      const sampleList = JSON.parse(readFileSync(join(webDir, "samples", "samples.json"), "utf8")).samples;
+      const spots = {
+        panel: ".input-panel",
+        title: "#results-title",
+        previews: "#previews",
+        original: "#original-figure",
+        model: "#model-figure",
+        rotate: "#rotate-button",
+        caveat: "#results-caveat",
+        firstRow: "#results-panel .rows .row",
+        firstNumber: "#results-panel .rows .row .row-pct",
+        error: "#error",
+        buttons: "#choose-button",
+      };
+      const shown = await clickSample(lap, sampleList[0].file);
+      await settleScroll(lap);
+      let at = await placeOf(lap, spots);
+      check(shown.input.usable === true && (await renderedRows(lap)).rows[0].percent.endsWith("%"), `laptop window: the sample ${sampleList[0].file} shows no numbers with the placeholder model`);
+      const together = ["title", "original", "model", "rotate", "firstNumber"];
+      check(together.every((name) => at.inside(name)), `laptop window, after a sample: not all of ${together.join(", ")} are inside the window of ${at.height} px: ${JSON.stringify(at.at)}`);
+      check(at.at.panel !== null && at.at.previews !== null && at.at.panel.right <= at.at.previews.left, `laptop window: the previews are not in the results column (${JSON.stringify([at.at.panel, at.at.previews])})`);
+      check(at.stacked("previews", "caveat", "firstRow"), `laptop window: the paragraph about real pictures does not stand between the previews and the first row (${JSON.stringify(at.at)})`);
+      const afterSample = at;
+
+      // The input panel in its tallest state: a photo sample is named, and a message is shown
+      // (a paste without an image keeps the picture). Wherever the page is scrolled to, a
+      // panel that sticks to the top of the window ends inside the window, and its last line
+      // can be reached by scrolling the panel itself.
+      await clickSample(lap, sampleList.at(-1).file);
+      await lap.evaluate(() => document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true })));
+      const kept = await panelState(lap);
+      check(/clipboard does not hold an image/.test(kept.error) && kept.previewsVisible && kept.rotateVisible && !kept.idle, `a paste without an image: ${JSON.stringify([kept.error, kept.previewsVisible, kept.rotateVisible, kept.idle])}`);
+      const reach = [];
+      for (const size of [{ width: 1366, height: 768 }, { width: 1280, height: 900 }, { width: 1024, height: 768 }]) {
+        await lap.setViewportSize(size);
+        const got = await lap.evaluate(() => {
+          const panel = document.querySelector(".input-panel");
+          const max = document.documentElement.scrollHeight - window.innerHeight;
+          const trapped = [];
+          let stuck = 0;
+          for (let y = 0; y <= max; y += 100) {
+            window.scrollTo({ top: y, behavior: "instant" });
+            const box = panel.getBoundingClientRect();
+            if (box.top > 16.5) continue; // not at the top yet: scrolling the page on still moves the panel up
+            if (box.top > 0) stuck++;
+            if (box.bottom > window.innerHeight + 0.5) trapped.push({ y, top: Math.round(box.top), bottom: Math.round(box.bottom) });
+          }
+          panel.scrollTop = panel.scrollHeight;
+          const end = panel.lastElementChild.getBoundingClientRect().bottom <= panel.getBoundingClientRect().bottom + 0.5;
+          panel.scrollTop = 0;
+          const start = panel.firstElementChild.getBoundingClientRect().top >= panel.getBoundingClientRect().top - 0.5;
+          window.scrollTo({ top: 0, behavior: "instant" });
+          return { columns: getComputedStyle(panel).position === "sticky", stuck, trapped, end, start, content: panel.scrollHeight, box: panel.clientHeight, window: window.innerHeight };
+        });
+        check(got.columns && got.stuck > 0, `${size.width} x ${size.height}: the input panel does not stay in view while the results scroll (${JSON.stringify(got)})`);
+        check(got.trapped.length === 0 && got.end && got.start, `${size.width} x ${size.height}: a part of the input panel cannot be reached: ${JSON.stringify(got)}`);
+        reach.push(`${size.width} x ${size.height}: content ${got.content} px in a box of ${got.box} px`);
+      }
+      await lap.setViewportSize({ width: 1366, height: 768 });
+
+      // A file that is not an image, while a result is on screen: the message stands under the
+      // buttons, inside the window, and nothing of the earlier picture stays.
+      const refused = await giveRefused(lap, { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("this is not an image") });
+      at = await placeOf(lap, spots);
+      check(/^Unsupported file type/.test(refused.error) && refused.error.endsWith(EARLIER_GONE) && !refused.ran, `laptop window, a text file: ${JSON.stringify([refused.error, refused.ran])}`);
+      check(at.inside("error") && at.stacked("buttons", "error") && at.at.error.right <= at.at.panel.right, `laptop window: the message about a refused file is at ${JSON.stringify(at.at.error)} in a window of ${at.height} px`);
+      check(!refused.previewsVisible && !refused.rotateVisible && refused.idle && refused.hintVisible, `laptop window: after a refused file the page still shows ${JSON.stringify([refused.previewsVisible, refused.rotateVisible, refused.idle, refused.hintVisible])}`);
+      const picture = await lap.evaluate(() => {
+        const img = document.getElementById("preview-original");
+        return { drawn: img.getClientRects().length > 0, src: img.getAttribute("src"), sample: document.getElementById("samples-current").hidden };
+      });
+      check(!picture.drawn && picture.src === null && picture.sample, `laptop window: after a refused file "Your image" still holds ${JSON.stringify(picture)}`);
+      // The file chooser works right after a refused file, and the message goes away.
+      const next = await chooseFile(lap, join(fixturesDir, "small.png"));
+      const recovered = await panelState(lap);
+      check(next.source.width === 300 && recovered.error === "" && recovered.previewsVisible && recovered.rotateVisible, `laptop window: after a refused file the next picture gives ${JSON.stringify([next.source, recovered.error, recovered.previewsVisible])}`);
+      // A picture the browser cannot draw (possible in server mode, where the server reads the
+      // file itself): the frame of "Your image" stays empty. Shown here with the event the
+      // browser sends in that case.
+      const frame = await lap.evaluate(() => {
+        const img = document.getElementById("preview-original");
+        img.dispatchEvent(new Event("error"));
+        const broken = { hidden: getComputedStyle(img).display === "none", marked: document.getElementById("original-frame").classList.contains("no-picture") };
+        img.dispatchEvent(new Event("load"));
+        return { broken, restored: getComputedStyle(img).display !== "none" && !document.getElementById("original-frame").classList.contains("no-picture") };
+      });
+      check(frame.broken.hidden && frame.broken.marked && frame.restored, `a picture the browser cannot draw: ${JSON.stringify(frame)}`);
+      // A file over the size limit, while the result of small.png is on screen: refused with
+      // its size and the limit, and nothing of the earlier picture stays. Then the same file
+      // and an empty file again: no picture is on screen any more, so these messages do not
+      // speak of an earlier picture.
+      {
+        const big = { name: "big.png", mimeType: "image/png", buffer: Buffer.alloc(16 * 1024 * 1024) };
+        const tooLarge = "This file is 16.0 MB. The limit is 15.0 MB.";
+        const first = await giveRefused(lap, big);
+        const where = await placeOf(lap, spots);
+        check(first.error === `${tooLarge} ${EARLIER_GONE}` && !first.ran, `laptop window, a file of 16 MB after a result: ${JSON.stringify([first.error, first.ran])}`);
+        check(!first.previewsVisible && !first.rotateVisible && first.idle && (await renderedRows(lap)).rows.every((r) => r.percent === ""), `laptop window: after a file of 16 MB the page still shows ${JSON.stringify([first.previewsVisible, first.rotateVisible, first.idle])}`);
+        check(where.inside("error") && where.stacked("buttons", "error"), `laptop window: the message about a file of 16 MB is at ${JSON.stringify(where.at.error)} in a window of ${where.height} px`);
+        const second = await giveRefused(lap, big);
+        check(second.error === tooLarge && !second.ran, `laptop window, a file of 16 MB with no picture on screen: ${JSON.stringify(second.error)}`);
+        const empty = await giveRefused(lap, { name: "empty.png", mimeType: "image/png", buffer: Buffer.alloc(0) });
+        check(empty.error === "The file is empty." && !empty.ran, `laptop window, an empty file with no picture on screen: ${JSON.stringify(empty.error)}`);
+        const text = await giveRefused(lap, { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("this is not an image") });
+        check(/^Unsupported file type/.test(text.error) && !text.error.includes(EARLIER_GONE) && !text.ran, `laptop window, a text file with no picture on screen: ${JSON.stringify(text.error)}`);
+      }
+      check(lap.consoleErrors.length === 0, `laptop window: console errors ${JSON.stringify(lap.consoleErrors)}`);
+      console.log(
+        `laptop window (1366 x 768): after a sample the heading (${afterSample.at.title?.top} px), the previews (to ${afterSample.at.model?.bottom} px), the Rotate button (${afterSample.at.rotate?.top} to ${afterSample.at.rotate?.bottom} px) ` +
+          `and the first number (${afterSample.at.firstNumber?.top} to ${afterSample.at.firstNumber?.bottom} px) are in view together; the message about a refused file is at ${at.at.error?.top} to ${at.at.error?.bottom} px`,
+      );
+      console.log(`input panel: reachable to its end at every scroll position (${reach.join("; ")})`);
+      await laptop.close();
+    }
+
+    // A picture that is much wider or taller than one page: two pages side by side, or half a
+    // page. The input check does not notice these, so the page adds a yellow note above the
+    // rows. The note depends on the picture as the model sees it (after a turn with the Rotate
+    // button), stands next to numbers only, and goes away with the next picture. Server mode
+    // uses the size this browser decoded, as the server does not report it.
+    {
+      const sampleList = JSON.parse(readFileSync(join(webDir, "samples", "samples.json"), "utf8")).samples;
+      const clean = sampleList.find((sample) => sample.file.endsWith(".png"));
+      const cleanBytes = readFileSync(join(webDir, "samples", clean.file));
+      const pair = await composePicture(page, cleanBytes, "image/png", "pair");
+      const half = await composePicture(page, cleanBytes, "image/png", "half");
+      const dark = await composePicture(page, null, "", "dark");
+      const odd = (last) => {
+        const ratio = [90, 270].includes(last.rotation) ? last.source.height / last.source.width : last.source.width / last.source.height;
+        return ratio < PAGE_SHAPE.min || ratio > PAGE_SHAPE.max;
+      };
+      const seen = [];
+      for (const [mode, target] of [["browser", page], ["server", serverPage]]) {
+        const expectNote = async (what, last, want) => {
+          const state = await panelState(target);
+          check(odd(last) === want, `${mode} mode, ${what}: the picture is ${last.source.width} x ${last.source.height} turned ${last.rotation}, which the test expected to be ${want ? "outside" : "inside"} the limits`);
+          check(last.input.usable === true, `${mode} mode, ${what}: the placeholder model turned the picture away, so the note could not be checked`);
+          check(state.shapeNote === (want ? SHAPE_NOTE : ""), `${mode} mode, ${what}: the note about the shape is ${JSON.stringify(state.shapeNote)}`);
+          return state;
+        };
+        // One sample page: no note. Two of them side by side: the note, above the first row and under the previews.
+        await expectNote("one sample page", await clickSample(target, clean.file), false);
+        const two = await giveBytes(target, "two_pages.png", pair, "image/png");
+        await expectNote("two pages side by side", two, true);
+        const at = await placeOf(target, { previews: "#previews", note: "#shape-note", caveat: "#results-caveat", firstRow: "#results-panel .rows .row" });
+        check(at.stacked("previews", "note", "caveat", "firstRow"), `${mode} mode: the note about the shape is not between the previews and the first row (${JSON.stringify(at.at)})`);
+        check((await renderedRows(target)).rows.every((r) => r.percent.endsWith("%")), `${mode} mode, two pages side by side: the numbers are not shown next to the note`);
+        // The next picture clears it.
+        await expectNote("a sample after two pages", await clickSample(target, clean.file), false);
+        // It follows the Rotate button: an upright page turned on its side is taller than a page.
+        await expectNote("a sample turned once", await rotateOnce(target), true);
+        // Half a page is taller than a page; turned once it has the shape of a page; turned again it has not.
+        await expectNote("the left half of a page", await giveBytes(target, "half_page.png", half, "image/png"), true);
+        await expectNote("the left half, turned once", await rotateOnce(target), false);
+        await expectNote("the left half, turned twice", await rotateOnce(target), true);
+        // A picture the input check turns away shows no numbers, and no note about its shape
+        // (the note about the input says what is wrong). With the numbers forced, the note comes.
+        const away = await giveBytes(target, "dark_wide.png", dark, "image/png");
+        let state = await panelState(target);
+        check(away.input.usable === false && odd(away) && state.noteKind === "notEcg" && state.shapeNote === "", `${mode} mode, a wide picture that is not an ECG: ${JSON.stringify([away.input, state.noteKind, state.shapeNote])}`);
+        await target.click("#show-anyway");
+        state = await panelState(target);
+        check(state.noteKind === "forced" && state.shapeNote === SHAPE_NOTE, `${mode} mode, a wide picture that is not an ECG, after "Show estimates anyway": ${JSON.stringify([state.noteKind, state.shapeNote])}`);
+        // A file that cannot be used clears it too.
+        await expectNote("two pages side by side, again", await giveBytes(target, "two_pages.png", pair, "image/png"), true);
+        const gone = await giveRefused(target, { name: "empty.png", mimeType: "image/png", buffer: Buffer.alloc(0) });
+        check(gone.shapeNote === "" && !gone.previewsVisible, `${mode} mode: after a refused file the note about the shape is ${JSON.stringify(gone.shapeNote)}`);
+        // Leave the page with a usual picture on screen (not a sample: the checks of the sample row come later).
+        await expectNote("a usual picture at the end", await chooseFile(target, join(fixturesDir, "small.png")), false);
+        seen.push(`${mode} mode ${two.source.width} x ${two.source.height}`);
+      }
+      console.log(`shape note: shown for two pages side by side (${seen.join(", ")}), for half a page and for a page turned on its side; not for one page; follows Rotate; cleared by the next picture (browser and server mode)`);
     }
 
     // Server mode when the server builds another picture than this browser (here: its answer is
@@ -1292,9 +1817,45 @@ async function main() {
       check(state.error === NON_FINITE_ERROR, `a non-finite model output gave the message "${state.error}"`);
       check(rows.rows.every((r) => r.percent === "" && r.band === null) && state.idle && state.state === "ready", "a non-finite model output still shows estimates");
       check((await currentRun(nanPage)) === 0, "a non-finite model output was stored as a result");
+      // This failure says nothing about the file: the picture and the Rotate button stay, so
+      // the user can still see what was given.
+      const kept = await nanPage.evaluate(() => {
+        const img = document.getElementById("preview-original");
+        return { drawn: img.getClientRects().length > 0 && img.naturalWidth > 0, src: img.getAttribute("src") !== null };
+      });
+      check(state.previewsVisible && state.rotateVisible && kept.drawn && kept.src, `after a non-finite model output the picture or the Rotate button is gone: ${JSON.stringify([state.previewsVisible, state.rotateVisible, kept])}`);
       check(nanPage.consoleErrors.length === 0, `console errors for a non-finite model output: ${nanPage.consoleErrors.join(" | ")}`);
-      console.log("non-finite model output: the run fails with the server's message, nothing is shown");
+      console.log("non-finite model output: the run fails with the server's message, no estimate is shown, the picture and the Rotate button stay");
       await nanPage.close();
+    }
+
+    // Server mode: an answer that says nothing about the file (here HTTP 503, a busy server)
+    // keeps the picture and the Rotate button, and the message does not say that an earlier
+    // picture was removed. The picture of the model input is withheld, because the server
+    // confirmed nothing. (400 and 413 refuse the file itself: see the 16-bit BMP above.)
+    {
+      const busyPage = await openApp(context, `${base}/?server=1`);
+      await chooseFile(busyPage, join(fixturesDir, "small.png"));
+      await busyPage.route("**/api/predict**", (route) => route.fulfill({ status: 503, json: { detail: "The server is busy. Try again in a moment." } }));
+      const busy = await giveRefused(busyPage, join(fixturesDir, "photo.jpg"));
+      const rows = await renderedRows(busyPage);
+      const picture = await busyPage.evaluate(() => {
+        const img = document.getElementById("preview-original");
+        return { drawn: img.getClientRects().length > 0 && img.naturalWidth > 0, src: img.getAttribute("src") !== null };
+      });
+      check(busy.error === "The server is busy. Try again in a moment." && !busy.ran, `server mode, HTTP 503: ${JSON.stringify([busy.error, busy.ran])}`);
+      check(busy.previewsVisible && busy.rotateVisible && picture.drawn && picture.src, `server mode, HTTP 503: the picture or the Rotate button is gone: ${JSON.stringify([busy.previewsVisible, busy.rotateVisible, picture])}`);
+      check(busy.modelEmpty && rows.rows.every((r) => r.percent === "" && r.band === null), `server mode, HTTP 503: the page shows a model input or estimates (${JSON.stringify([busy.modelEmpty, rows.rows.map((r) => r.percent)])})`);
+      await busyPage.unroute("**/api/predict**");
+      // The Rotate button sends the same picture again, and the server answers now.
+      if (busy.rotateVisible) {
+        const turned = await rotateOnce(busyPage);
+        const again = await panelState(busyPage);
+        check(again.error === "" && turned.rotation === 90 && again.rotate === "90" && !again.modelEmpty, `server mode, after HTTP 503: a turn with the Rotate button gives ${JSON.stringify([again.error, turned.rotation, again.rotate, again.modelEmpty])}`);
+      }
+      check(busyPage.consoleErrors.every((line) => /503/.test(line)), `server mode, HTTP 503: console errors ${JSON.stringify(busyPage.consoleErrors)}`);
+      console.log("server mode, HTTP 503: the message is shown, the picture and the Rotate button stay, no estimate is shown; the next turn runs");
+      await busyPage.close();
     }
 
     // Start failures say what is wrong instead of leaving the page at "Starting".
@@ -1387,7 +1948,12 @@ async function main() {
         const row = await samplesRow(target);
         check(row.visible && row.title === "Try a sample ECG" && row.credit === SAMPLES_CREDIT, `${mode} mode: the sample row shows ${JSON.stringify([row.visible, row.title, row.credit])}`);
         check(JSON.stringify(row.buttons.map((b) => b.file)) === JSON.stringify(listed.map((s) => s.file)), `${mode} mode: the sample buttons are ${JSON.stringify(row.buttons)}`);
-        check(row.buttons.every((b, i) => b.title === listed[i].caption && b.text.startsWith(listed[i].label)), `${mode} mode: the sample buttons do not carry the labels and captions of samples.json: ${JSON.stringify(row.buttons)}`);
+        // A page with generated photo effects is called a simulated photo on its button: no real photo is among the samples.
+        check(
+          row.buttons.every((b, i) => b.title === listed[i].caption && b.text === (/photo/i.test(listed[i].style) ? `${listed[i].label}, simulated photo` : listed[i].label)),
+          `${mode} mode: the sample buttons do not carry the labels and captions of samples.json: ${JSON.stringify(row.buttons)}`,
+        );
+        check(listed.some((sample) => /photo/i.test(sample.style)), "no sample is a simulated photo, so that label was not checked");
         check(row.current === "", `${mode} mode: a sample is named as on screen before any click: "${row.current}"`);
         for (const sample of listed) {
           const path = join(samplesDir, sample.file);
@@ -1396,6 +1962,7 @@ async function main() {
           const afterClick = await shownResult(target);
           const named = (await samplesRow(target)).current;
           check(named.includes(sample.caption) && named.includes(sample.style), `${mode} mode, ${sample.file}: the page names the sample as "${named}"`);
+          check((await panelState(target)).shapeNote === "", `${mode} mode, ${sample.file}: a sample shows the note about an unusual shape`);
           check(clicked.source?.width === sample.width && clicked.source?.height === sample.height, `${mode} mode, ${sample.file}: the picture is ${clicked.source?.width} x ${clicked.source?.height}, samples.json says ${sample.width} x ${sample.height}`);
           // The same file, handed to the page as a dropped file (browser mode) or through the file chooser (server mode).
           const given = mode === "browser" ? await sendTransferEvent(target, "drop", sample.file, readFileSync(path), type) : await chooseFile(target, path);
@@ -1467,9 +2034,11 @@ async function main() {
       const message = await page.evaluate(() => document.getElementById("error").textContent);
       check(/Unsupported file type/.test(message), `unexpected message for a non-image file: ${message}`);
       check((await currentRun(page)) === before, "a non-image file produced a result");
+      const left = await panelState(page);
+      check(!left.previewsVisible && !left.rotateVisible && left.idle, `a non-image file left the previews, the Rotate button or a result on screen: ${JSON.stringify([left.previewsVisible, left.rotateVisible, left.idle])}`);
       const again = await chooseFile(page, join(fixturesDir, FIXTURES[1].file));
       check(again.inputGray.length === pixels, "the app did not recover after a rejected file");
-      console.log("non-image file: rejected with a visible message, app recovered");
+      console.log("non-image file: rejected with a visible message, no picture and no Rotate button left, app recovered");
     }
 
     if (screenshotsDir) {

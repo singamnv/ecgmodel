@@ -301,9 +301,14 @@ main {
     grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   }
 
+  /* The input panel stays in view next to the results. It is never taller than the window:
+     if its content is (a narrow column, an error message, the note about a sample), the panel
+     scrolls inside, so that no part of it is trapped below the window while it sticks. */
   .input-panel {
     position: sticky;
     top: 16px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
   }
 }
 
@@ -482,11 +487,12 @@ kbd {
   font-size: 0.9375rem;
 }
 
+/* The two pictures at the top of the results panel: the file as given, and what the model sees. */
 .previews {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  margin-top: 16px;
+  margin-bottom: 12px;
 }
 
 .preview-frame,
@@ -538,8 +544,14 @@ kbd {
 }
 
 /* No picture to show (nothing analyzed yet, or the server built a different picture). */
-.is-empty canvas {
+.is-empty canvas,
+.preview-frame.no-picture {
   background: repeating-linear-gradient(135deg, var(--surface-2) 0 8px, var(--surface) 8px 16px);
+}
+
+/* The browser cannot draw the file: an empty frame in place of a broken picture icon. */
+.preview-frame.no-picture img {
+  display: none;
 }
 
 .btn-small {
@@ -572,10 +584,19 @@ figcaption strong {
 
 /* ---- results ----------------------------------------------------------------------- */
 
-/* Targets of the scroll to a new result (revealResults in app.js): keep a small gap above. */
-.previews,
+/* Target of the scroll to a new result (revealResults in app.js): keep a small gap above. */
 .results-panel {
   scroll-margin-top: 8px;
+}
+
+/* Always shown above the first row: what the numbers were measured on. */
+.results-caveat {
+  margin: 4px 0 8px;
+}
+
+.results-caveat strong {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .results-head {
@@ -665,41 +686,55 @@ details[open] > summary .chevron {
   grid-area: 1 / 4;
 }
 
-.bar {
-  grid-area: 2 / 2 / 3 / -1;
+/* The lines under the name (override tag, scope line, bar, band sentence) span the columns
+   after the chevron. They have no fixed grid row: each takes the next free row, in the order of
+   the document, so a row without one of them leaves no gap. */
+.row-flag,
+.row-scope,
+.bar,
+.row-note {
+  grid-column: 2 / -1;
 }
 
 /* What the band chip means, in words, right in the row. */
 .row-note {
-  grid-area: 3 / 2 / 4 / -1;
   color: var(--muted);
   font-size: 0.8125rem;
   line-height: 1.4;
 }
 
-/* One fixed line under the name: what the estimate is for. Rows with this line have the
-   class has-scope, and their bar and note move one grid row down. */
+/* One fixed line under the name: what the estimate is for. */
 .row-scope {
-  grid-area: 2 / 2 / 3 / -1;
   margin-top: -4px;
   color: var(--muted);
   font-size: 0.8125rem;
   line-height: 1.4;
-}
-
-.has-scope .bar {
-  grid-row: 3 / 4;
-}
-
-.has-scope .row-note {
-  grid-row: 4 / 5;
 }
 
 /* An estimate that does not apply to this ECG: no bar (it is hidden), so the note that says
-   why moves up under the name. */
+   why stands right under the name. */
 .row[data-applies="false"] .row-note {
-  grid-row: 2 / 3;
   margin-top: -4px;
+}
+
+/* After "Show estimates anyway": every row with a number says that the input check was
+   overridden, and the band colors are taken back, so that the rows cannot pass for a checked
+   result once the note at the top has scrolled away. */
+.row-flag {
+  justify-self: start;
+  margin-top: -4px;
+  padding: 0 6px;
+  background: var(--warn-bg);
+  border: 1px dashed var(--warn-border);
+  border-radius: 4px;
+  color: var(--warn-ink);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.row-flag + .row-scope {
+  margin-top: 0;
 }
 
 .row-empty {
@@ -797,6 +832,19 @@ details[open] > summary .chevron {
 
 .is-busy .bar-fill {
   opacity: 0.35;
+}
+
+.is-forced .row .chip,
+.is-forced .row.benign .chip {
+  background: var(--surface-2);
+  color: var(--muted);
+  outline: 1px dashed var(--border);
+}
+
+.is-forced .row .bar-fill,
+.is-forced .row.benign .bar-fill {
+  background: var(--low);
+  opacity: 0.6;
 }
 
 .row-details {

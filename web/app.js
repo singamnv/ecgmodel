@@ -21,6 +21,11 @@
  * upload box. A click downloads that picture from this site and hands it to the same code as a
  * pasted image. Without the file the row stays hidden.
  *
+ * A file that cannot be used (empty, too large, not a readable image) leaves no picture on
+ * screen: the previews and the Rotate button are hidden, the rows show no numbers, and the
+ * message under the buttons says why (clearImage). So the result on screen always belongs to
+ * the last file that was given.
+ *
  * After every run, window.__ecgLast holds {inputChecksum, inputMean, logits, response, ...}
  * for automated tests.
  */
@@ -34,8 +39,9 @@ import {
   formatMetric,
   formatProbability,
   isNumber,
+  rowScope,
 } from "./format.js";
-import { APPLIES_NOTE, SINUS_ONLY_TASKS, predictResponse, validateMeta } from "./meta.js";
+import { APPLIES_NOTE, predictResponse, validateMeta } from "./meta.js";
 import { ImageInputError, preprocessBlob, specFromDict } from "./preprocess.js";
 
 // Tells startup-check.js that the scripts of the app loaded and ran.
@@ -52,12 +58,22 @@ const GROUPS = ["target", "finding"];
 const BAND_LABEL = { low: "Low", intermediate: "Intermediate", high: "High" };
 // Labels where a high probability is reassuring, so the "high" chip is not drawn as a warning.
 const BENIGN_WHEN_HIGH = new Set(["normal_ecg"]);
-// One fixed line under the name of a row: what the estimate is for. Shown with and without a result.
-const SINUS_SCOPE = "Applies to sinus rhythm ECGs of patients without known atrial fibrillation.";
-const ROW_SCOPE = {
-  omi: "Calibrated to patients sent to angiography, where about 1 in 10 ECGs is an occlusion MI. A high value mostly means that an acute MI is likely.",
-  ...Object.fromEntries(SINUS_ONLY_TASKS.map((key) => [key, SINUS_SCOPE])),
-};
+// The "Type" line of an opened row. A row whose label is neither a finding on this ECG nor a
+// future event has its own text here. (The fixed line under the name of a row is rowScope() in format.js.)
+const ROW_TYPE = { omi: "Finding at angiography within 24 hours after the ECG" };
+// The tag on every row with a number after "Show estimates anyway".
+const OVERRIDE_TAG = "input check overridden";
+// Plain words for targets that a clinician looks for under another name than the title of the
+// entry in "Not available in this model". The hint above that list names those that are in it.
+const NOT_PREDICTED_WORDS = { lvsd: "heart failure", hcm: "hypertrophic cardiomyopathy", amyloid: "cardiac amyloidosis" };
+// A picture whose width divided by its height (as the model sees it, before padding) is outside
+// these limits is much taller or wider than one ECG page: two pages side by side, half a page,
+// a page on its side. A single page with a rare tall layout can be outside too (10 of 2,000
+// generated evaluation pages were), so the note asks to check the preview and does not refuse.
+const PAGE_SHAPE = { min: 0.8, max: 2.6 };
+// Added to the message about a file that cannot be used when it took an earlier picture off the screen.
+const EARLIER_GONE = "The earlier picture and its result are no longer shown.";
+const READY_TEXT = SERVER_MODE ? "Ready (server mode)" : "Ready";
 // The note of a row whose estimate does not apply to this ECG ("applies": false in the result).
 const NOT_SHOWN_NOTE = `Not shown. ${APPLIES_NOTE}`;
 const ACCESS_LABEL = {
@@ -68,8 +84,10 @@ const ACCESS_LABEL = {
 
 const $ = (id) => document.getElementById(id);
 
-/** An error whose message is already worded for the user. */
-class UserError extends Error {}
+/** An error whose message is already worded for the user. `refused` is true when it says that the file cannot be used. */
+class UserError extends Error {
+  refused = false;
+}
 
 const state = {
   meta: null,
@@ -78,9 +96,10 @@ const state = {
   session: null,
   threads: 1,
   file: null, // the image on screen
+  replacedEarlier: false, // true when the image on screen took the place of an earlier one
   inputSeq: 0, // counts the images handed to handleFile and the sample downloads that were started
   rotation: 0, // degrees clockwise chosen with the rotate button, for the image on screen
-  shown: null, // {response, forced} of the result on screen; forced = "show estimates anyway" was used
+  shown: null, // {response, forced, oddShape} of the result on screen; forced = "show estimates anyway" was used
   ready: null, // promise that resolves when metadata (and the model, in browser mode) is loaded
   startError: null, // message shown when loading failed; no image can be analyzed then
   runId: 0,
@@ -111,10 +130,22 @@ function setState(name, text) {
   $("status-text").textContent = text;
 }
 
+/** "auto" for users who ask for reduced motion, "smooth" otherwise: how the page scrolls by itself. */
+function scrollBehavior() {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+}
+
+/**
+ * Show a message in the box under the buttons. When the box is outside the window (a phone
+ * that has scrolled to the results), the page scrolls to it, so that a refused file never looks
+ * as if nothing happened.
+ */
 function showError(message) {
   const box = $("error");
   box.textContent = message;
   box.hidden = false;
+  const r = box.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > window.innerHeight) box.scrollIntoView({ block: "center", behavior: scrollBehavior() });
 }
 
 function clearError() {
@@ -232,7 +263,7 @@ function rowDetails(p, extra) {
       "dl",
       {},
       el("dt", { text: "Type" }),
-      el("dd", { text: p.kind === "risk" ? "Risk of a future event" : "Condition or finding present at the time of the ECG" }),
+      el("dd", { text: Object.hasOwn(ROW_TYPE, p.key) ? ROW_TYPE[p.key] : p.kind === "risk" ? "Risk of a future event" : "Condition or finding present at the time of the ECG" }),
       ...bandEntries(p, extra),
       el("dt", { text: "Training data" }),
       el("dd", { text: sources.length ? sources.join(", ") : "Not recorded" }),
@@ -246,8 +277,10 @@ function rowDetails(p, extra) {
  * the idle state (no image yet), and `withhold` hides the values of an image that is not usable.
  * A row whose estimate does not apply to this ECG (`p.applies` is false) takes the same path:
  * no percentage, no band, and no bar, with NOT_SHOWN_NOTE in place of the band sentence.
+ * With `forced` (the user overrode the input check) every row with a number carries a small
+ * tag that says so, so that the result stays marked when the note at the top is out of sight.
  */
-function buildRow(p, withhold) {
+function buildRow(p, withhold, forced = false) {
   const notApplicable = !withhold && p.applies === false && isNumber(p.probability);
   const hasValue = !withhold && !notApplicable && isNumber(p.probability);
   const band = hasValue ? p.band : null;
@@ -256,8 +289,7 @@ function buildRow(p, withhold) {
   if (BENIGN_WHEN_HIGH.has(p.key)) li.classList.add("benign");
   if (notApplicable) li.dataset.applies = "false";
   // The scope line would repeat the note of a row that is not shown.
-  const scope = !notApplicable && Object.hasOwn(ROW_SCOPE, p.key) ? ROW_SCOPE[p.key] : "";
-  if (scope) li.classList.add("has-scope");
+  const scope = notApplicable ? "" : rowScope(p.key, state.meta);
 
   const cuts = bandCuts(p.thresholds);
   const cutValues = cuts ? [...new Set([cuts.lo.value, cuts.hi.value])] : [];
@@ -284,6 +316,8 @@ function buildRow(p, withhold) {
     el("span", { class: "row-pct", text: hasValue ? formatProbability(p.probability, extra) : "" }),
     // The note of a row that is not shown already says so in words.
     hasValue || notApplicable ? null : el("span", { class: "visually-hidden", text: withhold ? "estimate not shown" : "no result yet" }),
+    // The lines under the name stand in this order (styles.css places each on the next grid row).
+    forced && hasValue ? el("span", { class: "row-flag", text: OVERRIDE_TAG }) : null,
     scope ? el("span", { class: "row-scope", text: scope }) : null,
     bar,
     note ? el("span", { class: "row-note", text: note }) : null,
@@ -301,13 +335,14 @@ function buildRow(p, withhold) {
 /**
  * Render a predict_response object. Used for results from the browser model, results from the
  * server, and (with probabilities set to null) the idle list shown before any image.
- * With `withhold` the rows are drawn without percentages and bands.
+ * With `withhold` the rows are drawn without percentages and bands. With `forced` the rows
+ * that show a number are tagged as shown against the input check.
  */
-function renderResults(response, withhold = false) {
+function renderResults(response, withhold = false, forced = false) {
   for (const group of GROUPS) {
     const list = $(`rows-${group}`);
     const items = response.predictions.filter((p) => p.group === group);
-    list.replaceChildren(...items.map((p) => buildRow(p, withhold)));
+    list.replaceChildren(...items.map((p) => buildRow(p, withhold, forced)));
     if (!items.length) {
       list.append(el("li", { class: "row" }, el("p", { class: "hint row-empty", text: "This model has no trained task in this group." })));
     }
@@ -328,7 +363,20 @@ function renderResults(response, withhold = false) {
       ),
     ),
   );
+  $("unavailable-names").textContent = notPredictedSentence(unavailable);
   $("unavailable-block").hidden = unavailable.length === 0;
+}
+
+/**
+ * "Heart failure, hypertrophic cardiomyopathy, and cardiac amyloidosis are not predicted. ":
+ * the start of the hint above the list of targets this model does not have, in the words a
+ * clinician looks for. Only targets that are in the list are named. "" when none is.
+ */
+function notPredictedSentence(unavailable) {
+  const words = unavailable.filter((u) => Object.hasOwn(NOT_PREDICTED_WORDS, u.key)).map((u) => NOT_PREDICTED_WORDS[u.key]);
+  if (!words.length) return "";
+  const list = words.length < 3 ? words.join(" and ") : `${words.slice(0, -1).join(", ")}, and ${words.at(-1)}`;
+  return `${list.charAt(0).toUpperCase()}${list.slice(1)} ${words.length === 1 ? "is" : "are"} not predicted. `;
 }
 
 /** The response shape with no probabilities, used before the first image. */
@@ -401,14 +449,25 @@ function showInputNote(kind) {
   $("show-anyway").hidden = kind !== "notEcg";
 }
 
-/** Draw state.shown: the rows, the note about the input, and the hint. */
+/** True when the picture of `pre` (preprocessBlob) is much wider or taller than one ECG page (PAGE_SHAPE). */
+function oddShape(pre) {
+  if (!pre) return false; // server mode, and this browser could not decode the file: the shape is not known here
+  const ratio = pre.box.newWidth / pre.box.newHeight;
+  return ratio < PAGE_SHAPE.min || ratio > PAGE_SHAPE.max;
+}
+
+/** Draw state.shown: the rows, the note about the input, the note about the shape, and the hint. */
 function renderShown() {
-  const { response, forced } = state.shown;
+  const { response, forced, oddShape: odd } = state.shown;
   const kind = inputNoteKind(response.input, forced);
   const withhold = kind === "blank" || kind === "notEcg";
-  $("results-panel").classList.toggle("is-idle", withhold);
-  renderResults(response, withhold);
+  const panel = $("results-panel");
+  panel.classList.toggle("is-idle", withhold);
+  panel.classList.toggle("is-forced", kind === "forced");
+  renderResults(response, withhold, kind === "forced");
   showInputNote(kind);
+  // The shape note stands next to numbers only: without numbers the input note already says what is wrong.
+  $("shape-note").hidden = withhold || !odd;
   $("results-hint").hidden = true;
   if (withhold) announce(`${INPUT_NOTES[kind].title} No estimates are shown.`);
   else announce((kind === "forced" ? "Estimates shown although the image does not look like a 12-lead ECG page. " : "") + summarize(response));
@@ -424,9 +483,11 @@ function resetResults() {
   if (!state.meta) return;
   $("run-info").textContent = "";
   showInputNote(null);
+  $("shape-note").hidden = true;
   announce("");
   clearModelInput("");
   $("results-panel").classList.add("is-idle");
+  $("results-panel").classList.remove("is-forced");
   renderResults(idleResponse(state.meta));
   $("results-hint").hidden = false;
 }
@@ -598,7 +659,7 @@ async function init() {
     await loadModel(meta);
     renderAbout(meta); // thread count is known now
   }
-  setState("ready", SERVER_MODE ? "Ready (server mode)" : "Ready");
+  setState("ready", READY_TEXT);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -627,7 +688,11 @@ async function runOnServer(file, rotation) {
   }
   if (!res.ok || !body) {
     const detail = body && typeof body.detail === "string" ? body.detail : `The server answered with HTTP ${res.status}.`;
-    throw new UserError(detail);
+    const error = new UserError(detail);
+    // 400 and 413 say that the server will not take this file (not an image, cannot be decoded,
+    // too large). Other answers (busy, timeout, a failed run) say nothing about the file.
+    error.refused = res.status === 400 || res.status === 413;
+    throw error;
   }
   const { debug, ...response } = body;
   return { logits: debug?.logits ?? [], response, debug };
@@ -659,12 +724,40 @@ function clearModelInput(reason) {
   $("model-figure").classList.add("is-empty");
 }
 
+/**
+ * Show the file as "Your image". When the browser cannot draw it, the frame stays empty
+ * (the listeners in bindInputs set the class no-picture), so no broken picture icon appears.
+ */
 function showOriginal(file) {
   if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
   state.previewUrl = URL.createObjectURL(file);
+  $("original-frame").classList.remove("no-picture");
   $("preview-original").src = state.previewUrl;
   $("original-info").textContent = formatBytes(file.size);
   $("previews").hidden = false;
+}
+
+/**
+ * Take the picture off the screen: no previews, no Rotate button, rows without numbers.
+ * Called for a file that cannot be used (empty, too large, not a readable image), whether an
+ * earlier picture was on screen or not. So a refused file never leaves a picture, a Rotate
+ * button, or the numbers of another file behind.
+ */
+function clearImage() {
+  state.runId++; // a run that waits or is under way belongs to the picture that is taken away
+  state.file = null;
+  state.rotation = 0;
+  if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+  state.previewUrl = null;
+  $("previews").hidden = true;
+  $("preview-original").removeAttribute("src");
+  $("original-frame").classList.remove("no-picture");
+  $("original-info").textContent = "";
+  showRotation();
+  showSampleNote(null);
+  resetResults();
+  $("results-panel").classList.remove("is-busy");
+  if (document.documentElement.dataset.state === "busy") setState("ready", READY_TEXT);
 }
 
 /** Turn the "Your image" preview to match state.rotation (the frame is styled by data-rotate). */
@@ -674,19 +767,22 @@ function showRotation() {
 }
 
 /**
- * Bring the result into view when its heading is outside the window. On a phone the results
- * start below the previews, far under the button that was tapped. When the two previews fit
- * above the heading they stay in view too, because the user should look at them first.
+ * Bring a new result into view. The heading, the two previews with the Rotate button, and the
+ * first line of the first row must stand in the window together: the user should look at the
+ * model's picture before reading a number. When they do, nothing moves. Otherwise the page
+ * scrolls to the top of the results panel: on a phone, where the results start far below the
+ * button that was tapped, and in a low desktop window, where the page header takes the room.
  * The scroll is not animated for users who ask for reduced motion.
  */
 function revealResults() {
-  const title = $("results-title").getBoundingClientRect();
-  if (title.top >= 0 && title.bottom <= window.innerHeight) return;
+  const inside = (node) => {
+    const r = node.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= window.innerHeight;
+  };
   const previews = $("previews");
-  const top = previews.hidden ? null : previews.getBoundingClientRect().top;
-  const both = top !== null && top <= title.top && title.bottom - top <= window.innerHeight;
-  const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-  (both ? previews : $("results-panel")).scrollIntoView({ block: "start", behavior });
+  const firstLine = document.querySelector("#results-panel .rows .row .row-pct");
+  if ([$("results-title"), previews.hidden ? null : previews, firstLine].every((node) => !node || inside(node))) return;
+  $("results-panel").scrollIntoView({ block: "start", behavior: scrollBehavior() });
 }
 
 /** Analyze one image. `reveal`: scroll to the result when it is drawn (a new image, not a turn of the same one). */
@@ -730,7 +826,7 @@ async function analyze(file, runId, rotation, reveal) {
       } else clearModelInput(pre ? "Not shown: the server did not report which picture it used." : "Preview not available in this browser.");
     }
 
-    state.shown = { response: result.response, forced: false };
+    state.shown = { response: result.response, forced: false, oddShape: oddShape(pre) };
     renderShown();
     const where = SERVER_MODE ? "on the server" : "in your browser";
     $("run-info").textContent = `Computed ${where} in ${formatMs(t2 - t0)} (image preparation ${formatMs(t1 - t0)}, model ${formatMs(t2 - t1)})`;
@@ -756,14 +852,18 @@ async function analyze(file, runId, rotation, reveal) {
       timing: { preprocessMs: t1 - t0, inferenceMs: t2 - t1, totalMs: t2 - t0 },
       threads: SERVER_MODE ? null : state.threads,
     };
-    setState("ready", SERVER_MODE ? "Ready (server mode)" : "Ready");
+    setState("ready", READY_TEXT);
   } catch (err) {
     if (runId !== state.runId) return;
     const expected = err instanceof ImageInputError || err instanceof UserError; // already worded for the user
     if (!expected) console.error(err);
-    showError(expected ? err.message : `The analysis failed: ${err?.message ?? err}`);
-    if (SERVER_MODE) clearModelInput(""); // nothing confirmed by the server, so no picture
-    setState("ready", SERVER_MODE ? "Ready (server mode)" : "Ready");
+    const message = expected ? err.message : `The analysis failed: ${err?.message ?? err}`;
+    // The file itself cannot be used: this browser could not read it, or the server refused it.
+    const refused = err instanceof ImageInputError || (err instanceof UserError && err.refused);
+    if (refused) clearImage(); // no picture, no Rotate button
+    else if (SERVER_MODE) clearModelInput(""); // nothing confirmed by the server, so no picture of the model input
+    showError(refused && state.replacedEarlier ? `${message} ${EARLIER_GONE}` : message);
+    setState("ready", READY_TEXT);
   } finally {
     if (runId === state.runId) panel.classList.remove("is-busy");
   }
@@ -794,15 +894,15 @@ function handleFile(file, sample = null) {
     return;
   }
   clearError();
-  if (file.size === 0) {
-    showError("The file is empty.");
-    return;
-  }
-  if (file.size > MAX_FILE_BYTES) {
-    showError(`This file is ${formatBytes(file.size)}. The limit is ${formatBytes(MAX_FILE_BYTES)}.`);
+  const earlier = state.file !== null; // a picture is on screen
+  const refusal = file.size === 0 ? "The file is empty." : file.size > MAX_FILE_BYTES ? `This file is ${formatBytes(file.size)}. The limit is ${formatBytes(MAX_FILE_BYTES)}.` : "";
+  if (refusal) {
+    clearImage(); // same as for a file that cannot be decoded: nothing of an earlier image stays
+    showError(earlier ? `${refusal} ${EARLIER_GONE}` : refusal);
     return;
   }
   state.file = file;
+  state.replacedEarlier = earlier;
   state.rotation = 0;
   showOriginal(file);
   showRotation();
@@ -814,6 +914,7 @@ function handleFile(file, sample = null) {
 function rotateImage() {
   if (!state.file || state.startError) return;
   clearError();
+  state.replacedEarlier = false; // the picture on screen is turned, not replaced
   state.rotation = (state.rotation + 90) % 360;
   showRotation();
   startRun(); // no scroll: the user is looking at the preview and may turn it again
@@ -825,7 +926,10 @@ function showAnyway() {
   state.shown.forced = true;
   renderShown();
   if (window.__ecgLast) window.__ecgLast.forced = true;
-  $("results-title").focus(); // the button is gone now; keep keyboard focus in the results
+  // The button is gone now; keep keyboard focus in the results. The page must not move with
+  // the focus: the heading stands above the previews, so a scroll to it would push the note
+  // and the numbers the user just asked for out of a phone window.
+  $("results-title").focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------------------------------
@@ -891,7 +995,7 @@ async function initSamples() {
     ...samples.map((sample) => {
       const label = typeof sample.label === "string" && sample.label.trim() ? sample.label : sample.caption;
       const photo = typeof sample.style === "string" && /photo/i.test(sample.style);
-      const button = el("button", { type: "button", class: "btn btn-small", "data-sample": sample.file, title: sample.caption, text: photo ? `${label}, photo` : label });
+      const button = el("button", { type: "button", class: "btn btn-small", "data-sample": sample.file, title: sample.caption, text: photo ? `${label}, simulated photo` : label });
       button.addEventListener("click", () => loadSample(sample));
       return button;
     }),
@@ -924,6 +1028,9 @@ function bindInputs() {
   $("camera-button").addEventListener("click", () => cameraInput.click());
   $("rotate-button").addEventListener("click", rotateImage);
   $("show-anyway").addEventListener("click", showAnyway);
+  // "Your image" when the browser cannot draw the file: an empty frame, not a broken picture icon.
+  $("preview-original").addEventListener("error", () => $("original-frame").classList.add("no-picture"));
+  $("preview-original").addEventListener("load", () => $("original-frame").classList.remove("no-picture"));
   for (const input of [fileInput, cameraInput]) {
     input.addEventListener("change", () => {
       handleFile(input.files?.[0]);

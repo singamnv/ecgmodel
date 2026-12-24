@@ -179,7 +179,7 @@ def run(folder: str | Path, model_dir: str | Path = "web/model", csv_path: str |
         csv_path = Path(csv_path)
         csv_path.parent.mkdir(parents=True, exist_ok=True)
         with open(csv_path, "w", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=csv_columns(meta), restval="")
+            writer = csv.DictWriter(f, fieldnames=csv_columns(meta), restval="", lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
         out(f"wrote {csv_path} ({len(rows)} rows)")

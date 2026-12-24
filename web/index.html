@@ -44,7 +44,7 @@
         <h2 id="input-title">ECG image</h2>
         <div class="dropzone" id="dropzone">
           <p class="dropzone-lead pointer-only"><strong>Paste</strong> an image (<kbd>Ctrl</kbd> + <kbd>V</kbd> or <kbd>Cmd</kbd> + <kbd>V</kbd>), <strong>drop</strong> a file here, or use a button.</p>
-          <p class="dropzone-lead touch-only">Choose an ECG image, take a photo of a printout, or paste a copied image.</p>
+          <p class="dropzone-lead touch-only">Choose an ECG image, take a photo of a printout, or paste a copied image. Real photos have not been tested yet.</p>
           <div class="actions">
             <button type="button" class="btn btn-primary" id="choose-button">Choose image</button>
             <button type="button" class="btn touch-only" id="camera-button">Take photo</button>
@@ -54,6 +54,9 @@
           <input type="file" id="file-input" class="visually-hidden" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" tabindex="-1" aria-hidden="true">
           <input type="file" id="camera-input" class="visually-hidden" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
         </div>
+
+        <!-- Error messages stand right under the buttons, so that a refused file is answered where the user looks. -->
+        <div class="alert" id="error" role="alert" hidden></div>
 
         <!-- The reasons stand in the last item of "How to read these numbers". -->
         <div class="hint picture-rules" id="picture-rules">
@@ -80,9 +83,14 @@
           <!-- app.js replaces the first sentence in server mode; the second one holds in both modes. -->
           <span><span id="privacy-text">Privacy: your image is processed on this device, inside your browser. It is not uploaded and it is not stored.</span> <span id="privacy-ids">Crop or cover the patient's name and numbers before you share a picture or send one to a server API.</span></span>
         </p>
+      </section>
 
-        <div class="alert" id="error" role="alert" hidden></div>
-
+      <section class="panel results-panel" id="results-panel" aria-labelledby="results-title">
+        <div class="results-head">
+          <h2 id="results-title" tabindex="-1">Results</h2>
+          <p class="run-info" id="run-info"></p>
+        </div>
+        <!-- The two pictures stand at the top of the results, next to the numbers they belong to. -->
         <div class="previews" id="previews" hidden>
           <figure id="original-figure">
             <div class="preview-frame" id="original-frame" data-rotate="0">
@@ -95,20 +103,18 @@
             <canvas id="preview-model" width="448" height="320" role="img" aria-label="The grayscale image the model received"></canvas>
             <figcaption><strong>What the model sees</strong> <span id="model-info"></span></figcaption>
           </figure>
-          <p class="hint previews-hint">Check the right-hand picture before you read the numbers: one whole ECG page, upright, straight, and legible. If the page is sideways or upside down, use Rotate: the input check may not notice a turned page. If part of the page is missing or unreadable, crop or retake the image.</p>
-        </div>
-      </section>
-
-      <section class="panel results-panel" id="results-panel" aria-labelledby="results-title">
-        <div class="results-head">
-          <h2 id="results-title" tabindex="-1">Results</h2>
-          <p class="run-info" id="run-info"></p>
+          <p class="hint previews-hint">Check the right-hand picture before you read the numbers: one whole ECG page, upright, straight, and legible. Do not rely on the input check to notice a sideways or upside-down page: it was tested on generated pages only. If the preview is not upright, use Rotate. If part of the page is missing or unreadable, crop or retake the image.</p>
         </div>
         <div class="notice notice-warning inline-notice input-note" id="input-note" hidden>
           <p><strong id="input-note-title"></strong></p>
           <p id="input-note-text"></p>
           <button type="button" class="btn btn-small" id="show-anyway" hidden>Show estimates anyway</button>
         </div>
+        <!-- Shown by app.js when estimates are shown for a picture that is much wider or taller than one page. -->
+        <div class="notice notice-warning inline-notice" id="shape-note" hidden>
+          <p><strong>Check the preview.</strong> This picture is much wider or taller than one ECG page. It may show two ECGs, half a page, or a page that does not fill the picture. The estimates below are then wrong.</p>
+        </div>
+        <p class="hint results-caveat" id="results-caveat"><strong>Not tested on real pictures.</strong> Every number below was measured on ECG pages drawn by a computer. No real photo, scan, or printout has been tested, so accuracy on your image is unknown. The input check does not reliably notice two ECGs in one picture, half a page, a small page in a large picture, or a page rotated by 15 to 20 degrees: compare "What the model sees" with one whole, upright ECG page before you read a number.</p>
         <p class="hint" id="results-hint">Add an image to see estimates. The rows below list what this model can estimate; open a row for its definition and validation data.</p>
 
         <h3 id="target-title">Clinical targets</h3>
@@ -119,7 +125,7 @@
 
         <div class="unavailable" id="unavailable-block" hidden>
           <h3 id="unavailable-title">Not available in this model</h3>
-          <p class="hint">These were not trained in this model, usually because no open dataset carries the label. They are not predicted at all: a missing row is not a negative result.</p>
+          <p class="hint"><span id="unavailable-names"></span>These were not trained in this model, because no open dataset carries the label. A missing row is not a negative result.</p>
           <ul class="unavailable-list" id="rows-unavailable" aria-labelledby="unavailable-title"></ul>
         </div>
       </section>
@@ -131,17 +137,17 @@
         <li><strong>Never tested on a real picture.</strong> Every number on this page was measured on ECG pages drawn by a computer from stored signals, some with simulated photo effects. No real photo, scan, or printout from an ECG machine has been tested. Accuracy on your image is unknown.</li>
         <li><strong>Calibrated to the training cohorts.</strong> Each percentage is the model's probability for that label, calibrated on the validation split of the training datasets. Those are hospital and angiography-referred cohorts, where disease is far more common than in screening or primary care. In a low-prevalence setting the same ECG warrants a lower probability than the one shown, so these numbers overstate risk there.</li>
         <li><strong>Rows are calibrated separately.</strong> Each row was calibrated on its own set of ECGs. The occlusion MI percentage can be higher than the acute MI percentage, although every occlusion MI is an acute MI. Do not compare one row with another.</li>
-        <li><strong>Bands compare with two cuts, they do not say "likely".</strong> Each label has two cuts, chosen on validation data: one that still catches 90% of the ECGs with the finding, and one that flags only 10% of the ECGs without it. Low means the percentage is below both cuts. High means it is at or above both. Intermediate is anything between. For a rare finding both cuts can be small, so High can stand next to a percentage of 1% or 2%: the row then tells you how many validation ECGs in that band really had the finding. Bands are not clinical risk categories.</li>
+        <li><strong>Bands compare with two cuts, they do not say "likely".</strong> Each label has two cuts, chosen on validation data: one that still catches 90% of the ECGs with the finding, and one that flags only 10% of the ECGs without it. Low means the percentage is below both cuts. High means it is at or above both. Intermediate is anything between. For a rare finding both cuts can be small, so High can stand next to a percentage of only a few percent: the row then tells you how many validation ECGs in that band really had the finding. Bands are not clinical risk categories.</li>
         <li><strong>The input is checked first.</strong> If the image looks blank, or the model does not recognise a full 12-lead ECG page, no percentages are shown. The page check was trained on generated examples and can be wrong, so you can ask to see the estimates anyway.</li>
         <li><strong>Neither value settles a diagnosis.</strong> A low probability does not rule a condition out, and a high probability does not confirm it.</li>
         <li><strong>Missing targets are not negatives.</strong> Anything listed under "Not available in this model" is not predicted at all.</li>
         <li><strong>The model reads pixels, and the input check has gaps.</strong> A picture that breaks one of these rules can pass the check and get worse or wrong estimates without a warning. Use the "What the model sees" preview to check the input.
           <ul>
-            <li>One ECG per picture. Two ECGs in one picture are not detected and give meaningless estimates.</li>
+            <li>One ECG per picture. Two ECGs in one picture are usually not detected and give meaningless estimates.</li>
             <li>The ECG page fills the picture. A page that covers half of the picture width or less is read at half the resolution.</li>
             <li>The page is straight. More than about 10 degrees of rotation makes the estimates worse.</li>
-            <li>The page is upright. A sideways or upside-down page must be turned with the Rotate button. The input check may not notice a turned page, and the estimates are then wrong.</li>
-            <li>The scale is 10 mm/mV and 25 mm/s. The model does not read the calibration pulse. Other gains shift the voltage findings, and other speeds weaken the rhythm findings.</li>
+            <li>The page is upright. Do not rely on the input check to notice a sideways or upside-down page: it was tested on generated pages only. If the preview is not upright, use Rotate.</li>
+            <li>The scale is 10 mm/mV and 25 mm/s. The model does not read the calibration pulse. Other gains shift the voltage findings. At 50 mm/s atrial fibrillation is under-read and first degree AV block is over-read.</li>
             <li>All 12 leads are in view. The input check does not reliably notice missing leads.</li>
             <li>The traces are clearly darker than the grid. Faint traces on a strong grid lose accuracy.</li>
           </ul>

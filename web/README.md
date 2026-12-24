@@ -8,7 +8,7 @@ requests: every file the page needs is in this folder.
 | `index.html`, `styles.css`, `app.js` | The page: input (paste, drop, file, camera), rotate, results, model card |
 | `preprocess.js` | Image to model input, rotation, blank test. Mirrors `ecgai/preprocess.py` step by step |
 | `meta.js` | Probabilities, bands, input check, which estimates apply, and the result object. Mirrors `ecgai/meta.py` |
-| `format.js` | How numbers and band texts are printed (no page access, tested in `tests/unit.mjs`) |
+| `format.js` | How numbers and band texts are printed, and the fixed lines under row names (no page access, tested in `tests/unit.mjs`) |
 | `startup-check.js` | Shows a message if the app has not started: 3 seconds after the page loaded, or after 30 seconds when a script download hangs. Its tag must stay in front of `app.js` in `index.html` |
 | `model/model.onnx`, `model/model_meta.json` | The exported model (contract: `ecgai/meta.py`) |
 | `samples/` | Four sample ECG pages and `samples.json`, for the row "Try a sample ECG" (see below) |
@@ -73,8 +73,8 @@ picture is shared or sent to a server API. Nothing removes them automatically.
    in different ways, and the format is rare.
 2. Rotate. The "Rotate 90 degrees" button under "Your image" turns the decoded image
    clockwise in quarter turns and runs the model again. Nothing turns a sideways or
-   upside-down page automatically, and the input check may not notice it (see "Limits to
-   know"): the user has to look at the preview. In server mode the page sends
+   upside-down page automatically, and the user must not rely on the input check for it (see
+   "Limits to know"): the user has to look at the preview. In server mode the page sends
    `rotate=0|90|180|270` and the server turns the image with the same exact operation.
 3. Letterbox to the model size, then the input check:
    - Blank test: a fixed integer rule on the gray picture (the gray range without the
@@ -98,16 +98,117 @@ picture is shared or sent to a server API. Nothing removes them automatically.
      estimate is defined only for sinus rhythm ECGs. The model flags this ECG for atrial
      fibrillation, flutter, or paced rhythm." The summary for screen readers leaves such rows
      out and says how many are not shown.
-   - Three rows carry one fixed line under the name. The two AF risk rows: "Applies to sinus
-     rhythm ECGs of patients without known atrial fibrillation." The occlusion MI row:
-     "Calibrated to patients sent to angiography, where about 1 in 10 ECGs is an occlusion
-     MI. A high value mostly means that an acute MI is likely."
+   - Six rows carry a fixed line under the name (`ROW_SCOPE` in `format.js`, see "Row
+     lines" below). A row that is not shown does not print it.
+   - After "Show estimates anyway" every row with a number carries the tag "input check
+     overridden", and the chips and bars are drawn in one muted color instead of their band
+     colors. So the rows stay marked when the note at the top has scrolled out of view. The
+     mark goes with the next picture or turn. There is no button that hides the numbers
+     again. The keyboard focus moves to the heading "Results" and the page does not scroll,
+     so on a phone the note and the numbers stay where the button was tapped.
    - Two cuts that would print as the same number get decimals until they differ (cuts of
      15.44% and 15.49% print as "15.4%" and "15.5%", not as "15%" twice). The percentage of
      the row gets decimals when it would otherwise stand on the wrong side of a printed cut.
-   - When the results heading is outside the window after a new image (a phone), the page
-     scrolls to the result, without animation for users who ask for reduced motion. A turn
-     with the Rotate button does not scroll.
+   - After a new image the results heading, the two previews with the Rotate button, and
+     the first number must stand in the window together. When they do, nothing moves. When
+     they do not (a phone, or a low desktop window), the page scrolls to the top of the
+     results panel, without animation for users who ask for reduced motion. A turn with the
+     Rotate button does not scroll.
+
+Where things are on the page:
+
+- The two previews ("Your image" with the Rotate button, and "What the model sees") stand at
+  the top of the results panel, above the numbers. Under them the page says: "Check the
+  right-hand picture before you read the numbers: one whole ECG page, upright, straight, and
+  legible. Do not rely on the input check to notice a sideways or upside-down page: it was
+  tested on generated pages only. If the preview is not upright, use Rotate. If part of the
+  page is missing or unreadable, crop or retake the image."
+- Above the first row one paragraph is always shown: "Not tested on real pictures. Every
+  number below was measured on ECG pages drawn by a computer. No real photo, scan, or
+  printout has been tested, so accuracy on your image is unknown. The input check does not
+  reliably notice two ECGs in one picture, half a page, a small page in a large picture, or
+  a page rotated by 15 to 20 degrees: compare "What the model sees" with one whole, upright
+  ECG page before you read a number." The word "reliably" stands there because the check
+  does stop some of these pictures. In `reports/stress_test.json` it passed 96% to 99% of
+  the pictures with two ECGs, 88%, 30% and 8% of the pages with the left, the right and the
+  top half cut off, 80% of the pages at half the picture width, 94% of the pages rotated by
+  15 degrees and 72% of those rotated by 20 degrees.
+- Messages (a refused file, a failed run) appear in one box directly under the upload box
+  with its buttons. When that box is outside the window, the page scrolls to it.
+- A file that cannot be used leaves no picture on screen. This holds for an empty file, a
+  file over 15 MB, a file that is not a readable image, a 16-bit BMP, and in server mode a
+  file the server answers with 400 or 413. The previews and the Rotate button are hidden,
+  the rows show no numbers, and the message says why. When a picture was on screen before,
+  the message ends with "The earlier picture and its result are no longer shown." So the
+  result on screen always belongs to the last file that was given. A failure that is not
+  about the file (a busy server, a lost connection, a model output that is not a number)
+  keeps the picture and the Rotate button. A paste without an image and a sample that fails
+  to download hand in no file, so the picture and the result on screen stay.
+- When the browser cannot draw a file as "Your image", the frame stays empty (no broken
+  picture icon). This can only stay on screen in server mode, where the server reads the
+  file itself.
+- Shape note. When the picture is much wider or taller than one ECG page, a yellow note
+  stands above the rows: "Check the preview. This picture is much wider or taller than one
+  ECG page. It may show two ECGs, half a page, or a page that does not fill the picture. The
+  estimates below are then wrong." The rule: width divided by height of the picture as the
+  model sees it (after a turn with the Rotate button, before padding) is under 0.8 or over
+  2.6 (`PAGE_SHAPE` in `app.js`). Two pages side by side (2808 x 988) and half a page
+  (702 x 988) are outside these limits; the four samples are inside. The note stands next
+  to numbers only: a picture that the input check turns away gets it after "Show estimates
+  anyway". With the shipped model that happened to the left half of the sample "Normal
+  ECG"; the right half passed the input check and got the note at once. The note
+  follows the Rotate button and goes with the next picture. It does not notice a rotated
+  page or a page at half the picture width in a picture of usual shape. A single page can
+  get the note too: of
+  2,000 evaluation pages drawn with `ecgai.render` (1,000 each of the profiles `eval_photo`
+  and `eval_varied`), 10 were outside the limits, 9 of them tall layouts under 0.8.
+  In server mode the note uses the size this browser decoded, because the answer of the
+  server does not carry the size of the picture. So in server mode there is no shape note
+  for a file that the server can read and this browser cannot.
+- On a wide window the input panel stays in view while the results scroll. It is never
+  taller than the window: when its content is, the panel scrolls inside, so that every part
+  of it can be reached.
+
+Row lines. Each line has two parts. The first part holds for any model trained on these
+datasets and is always shown. The second part quotes test results of one export. It is shown
+only when the loaded metadata (`model/model_meta.json`, or `api/meta` in server mode) has the
+`model_name` and the `created_utc` of `MEASURED_ON` in `format.js`, now
+`image_cpu_convnext_atto` and `2026-12-24T18:54:24Z`. `node web/tests/unit.mjs` fails when
+`web/model/model_meta.json` is another export. Then measure the numbers again, rewrite the
+second parts, and update `MEASURED_ON`. Until that is done the page shows the first parts
+only.
+
+| Row | Always shown | Added for the measured export |
+| --- | --- | --- |
+| Occlusion MI | "Calibrated to ECGs taken within 24 hours before angiography at one hospital, where about 1 in 10 is an occlusion MI. A high value mostly means that an acute MI is likely, not that the artery is occluded. A low value excludes nothing." | "About 6% of the low band test ECGs came with an acute MI (30 of 489)." |
+| New AF within 1 year, within 5 years | "Only for sinus rhythm ECGs of patients without known atrial fibrillation. Check the rhythm yourself: this row is hidden only when the model flags atrial fibrillation, flutter, or pacing, and that flag can miss. On such an ECG the number means nothing. Calibrated to hospital patients who had another ECG at the same hospital 1 year or more later." (the second row says "5 years") | "The flag missed about 1 in 7 test ECGs in atrial fibrillation, and likely more on rotated or faint pictures." |
+| Acute MI | "A hospital diagnosis, not an ECG reading. Calibrated to patients sent to angiography (ECGs up to 7 days before it), where about 15% had an acute MI." | nothing |
+| Acute MI pattern | "No band: too few examples. The label is rare (about 1 in 130 ECGs), so the percentage stays small even when the pattern is there. A small number does not exclude ST elevation." | "Of the 14 labeled test ECGs, 8 scored below 5%. ECGs without the label score about 0.02%." |
+| Low QRS voltage | "No band: too few examples. The label is rare (about 1 in 120 ECGs), so the percentage stays small even when it is there." | "The 18 labeled test ECGs scored about 5% (none above 20%). ECGs without the label score about 0.3%." |
+
+The sentence "No band: too few examples." at the start of the last two lines is shown only
+when the loaded model stores no cuts for that row. The shipped model stores none for these
+two rows. A model that stores cuts for such a row draws a band on it, and the line then
+starts with "The label is rare".
+
+Where the numbers come from: "30 of 489" is `omi_by_acute_mi` in
+`reports/export_report.json` (test, low band). "About 1 in 10" and "about 15%" are the
+validation counts in `model_meta.json` (82 of 741 and 263 of 1,729). "1 in 130" and "1 in
+120" are 14 of 1,824 and 18 of 2,198 labeled test ECGs in `model_meta.json`. "1 in 7" (the
+rule did not fire on 49 of 361 test ECGs labeled atrial fibrillation), "8 scored below 5%",
+"about 5%" (median 5.5%, largest 18.8%) and the scores of ECGs without the label (medians
+0.02% and 0.3%) were computed from the test scores of that export
+(`runs/image_cpu_convnext_atto/export_logits.npz`, clean pages). "Likely more on rotated or faint
+pictures" is `reports/stress_test.json`: of the ECGs in atrial fibrillation, 88% stay in
+the high band of the AF row on a straight page, 51% at 15 degrees of rotation, and 47% with
+a strong pink grid and thin traces. The 7 day window of the acute MI row is stated in
+`ecgai/data/chongqing.py`.
+
+The two band sentences that could be read as a verdict end with a plain statement. Low:
+"Low: below the 6.1% cut. 8 of the 82 validation ECGs with the finding scored this low, and
+they are 8 of the 449 ECGs in this band (1.8%). Low is not a rule-out." High: "High: at or
+above the 25% cut. 47 of the 112 validation ECGs in this band had the finding (42%), 65 did
+not. High is not a rule-in." (the occlusion MI row of the shipped model).
 
 In server mode the page compares its own model input with the server's (a hash in the
 answer). If they differ, the local picture is not shown as "What the model sees" and the
@@ -144,11 +245,17 @@ Limits to know:
   and with the reasons in the last item of "How to read these numbers": one ECG per picture,
   the ECG page fills the picture, the page is upright and straight (more than about 10
   degrees of rotation makes the estimates worse), 10 mm/mV and 25 mm/s (the model does not
-  read the calibration pulse), all 12 leads in view, traces clearly darker than the grid.
-- A sideways or upside-down page must be turned with the Rotate button. The input check may
-  not notice a turned page. `scripts/check_web_model.py` reports how many of its 13 clean
-  ECG pages are turned away after a turn by 90, 180 and 270 degrees. Read that line after
-  every export.
+  read the calibration pulse; at 50 mm/s atrial fibrillation is under-read and first degree
+  AV block is over-read), all 12 leads in view, traces clearly darker than the grid. The
+  paragraph above the first row repeats the main gaps, and the shape note catches some
+  pictures of unusual shape (see "Where things are on the page").
+- A sideways or upside-down page must be turned with the Rotate button. Do not rely on the
+  input check to notice it: it was tested on generated pages only. In
+  `reports/stress_test.json` the check of the shipped model turned away all 370 pages
+  turned by 90 degrees, all 370 turned by 270 degrees, and 369 of 370 upside-down pages.
+  No real photo is among them. `scripts/check_web_model.py` reports how many of its 13
+  clean ECG pages are turned away after a turn by 90, 180 and 270 degrees. Read that line
+  after every export.
 - Each row is calibrated on its own set of ECGs, so rows cannot be compared. The occlusion
   MI percentage can be higher than the acute MI percentage, although every occlusion MI is
   an acute MI.
@@ -226,8 +333,10 @@ is missing or cannot be used, the row is not shown and nothing else changes.
   on what was changed. Keep both when the samples change. Do not add pages drawn from
   MIMIC-IV-ECG or from the Chongqing dataset. The project ships pages from PTB-XL only.
 - `samples.json` lists, per sample, `file` (a plain file name in this folder), `label` (the
-  button text), `caption`, and `style` ("clean page" or "simulated photo"). The Docker image
-  copies the folder (`COPY web/samples/ web/samples/`).
+  button text), `caption`, and `style` ("clean page" or "simulated photo"). The button of a
+  sample whose style holds the word "photo" reads "<label>, simulated photo", because no
+  real photo is among the samples. The Docker image copies the folder
+  (`COPY web/samples/ web/samples/`).
 
 ## Model files
 
@@ -269,6 +378,15 @@ invented metrics and thresholds, marked as untrained in its notes and on the pag
 
 ## Server limits (`/api/predict`)
 
+A program sends the picture as a multipart form with one file field named `image`. With the
+server from "Run" (port 8000 unless `--port` says otherwise):
+
+```
+curl -F "image=@ecg.png" "http://127.0.0.1:8000/api/predict?rotate=0"
+```
+
+The answer is the result object above. `/api/openapi.json` describes the endpoints.
+
 - `rotate` must be exactly `0`, `90`, `180` or `270`. Any other value (`abc`, an empty value,
   `90.0`, the parameter given twice) is answered with 400 and "rotate must be 0, 90, 180 or
   270.". Without the parameter the image is not turned.
@@ -291,11 +409,22 @@ side file; pass `external_data=False` on that path.
 node web/tests/preprocess_parity.mjs    # preprocess.js, meta.js, format.js against the Python code, no browser
 node web/tests/e2e.mjs                  # Chromium against a live ecgai.serve, all input paths
 node web/tests/e2e.mjs --screenshots DIR
-node web/tests/unit.mjs                 # format.js, the band rule and the rule for "applies" alone (also run by preprocess_parity.mjs)
+node web/tests/unit.mjs                 # format.js, the band rule, the rule for "applies", and the row lines against web/model/
 .venv/bin/python scripts/check_web_model.py     # the model in web/model/: Python, server and browser must agree
 ```
 
-These tests do not use `web/model/`. `preprocess_parity.mjs` and `e2e.mjs` write the
+`preprocess_parity.mjs` and `e2e.mjs` run Python: `.venv/bin/python` of this repository, or
+the interpreter named in the environment variable `ECGAI_PYTHON` (for example
+`ECGAI_PYTHON=/path/to/python node web/tests/e2e.mjs`). It needs the packages of the
+project. When the interpreter cannot be started, both tests say so and name the variable.
+
+`unit.mjs` has two parts. The first part reads no file, and `preprocess_parity.mjs` runs it
+too. The second part runs only with `node web/tests/unit.mjs`: it reads
+`web/model/model_meta.json` and fails when that file is not the export named in
+`MEASURED_ON` (see "Row lines"). It also checks the counts in the row lines that the
+metadata and `reports/export_report.json` hold.
+
+The other two tests do not use `web/model/`. `preprocess_parity.mjs` and `e2e.mjs` write the
 placeholder model (`scripts/make_dummy_model.py`) into a temporary folder on every run. The
 server of `e2e.mjs` is started with `--model-dir` on that folder, and its static host serves
 a temporary folder that links the app files and that model. So the tests give the same
@@ -366,16 +495,33 @@ and walks through the page states: usable image, blank image, a picture with ver
 contrast, not an ECG, a failed run after a good one, a refused 16-bit BMP, rotation, a
 server that decodes differently, a model that returns a value that is not a number, files
 that fail to load at startup, and a script download that never ends. That last case has to
-wait for the 30 second limit of the startup check, so the whole run takes about three
-quarters of a minute. For the rule about sinus rhythm ECGs it opens the page with six
+wait for the 30 second limit of the startup check, so the whole run takes about a minute.
+For the rule about sinus rhythm ECGs it opens the page with six
 changed copies of the placeholder metadata: a rhythm head in its high band (the two AF risk
 rows show no percentage, no band and no bar, with the reason, in browser mode, in server
 mode on a second server, after "Show estimates anyway" and after a turn), and rhythm heads
 that are low, intermediate, without thresholds or not trained (the rows show their
-percentage and the line about sinus rhythm). It also checks the page texts near the upload
-box and in "How to read these numbers", a phone-sized window (the page scrolls to a new
-result, without animation under reduced motion), and that the metrics table of an opened
-row fits its box in a desktop window. For the sample ECGs it clicks every sample button and requires the same model
+percentage and their own line about sinus rhythm). It also checks the page texts near the
+upload box, above the first row and in "How to read these numbers", and the row lines: the
+first parts for the placeholder, and both parts for metadata that carries the name and date
+of `MEASURED_ON`, in browser mode and in server mode. "No band: too few examples." must
+show only for a model without cuts for the row. The "Type" line of the opened occlusion MI
+row must name the finding at angiography. Layout: a phone-sized window (the
+page scrolls to a new result with the previews and the Rotate button in view, without
+animation under reduced motion; the message about a refused file is scrolled into view;
+"Show estimates anyway" leaves the page where it is), a
+1366 x 768 window (after a sample the previews, the Rotate button and the first number are
+in view together; the message about a refused file is inside the window; the input panel
+can be reached to its end at 1366 x 768, 1280 x 900 and 1024 x 768), and that the metrics
+table of an opened row fits its box in a desktop window. Refused files (cut in half, a text
+file, an empty file, a file of 16 MB, a 16-bit BMP in both modes) must leave no picture, no
+broken picture icon and no Rotate button, and must say when an earlier result was removed,
+and only then. A failure that is not about the file (a model output that is not a number,
+a server that answers 503) must keep the picture and the Rotate button. The shape note
+must show for two pages side by side, for half a page and for a page turned on its side,
+not for one page, must follow the Rotate button, and must go with the next picture, in both
+modes. After "Show estimates anyway" every row must carry the tag and lose its band
+colors. For the sample ECGs it clicks every sample button and requires the same model
 input and the same shown result as for the same file dropped or chosen by hand (browser
 mode, server mode, and the static host), and it checks that the row is not shown when
 `samples.json` is missing or unusable.

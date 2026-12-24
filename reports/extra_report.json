@@ -1,0 +1,358 @@
+{
+ "what": "Numbers that the README and the page quote and that no other report holds. Computed by scripts/extra_report.py from the logits the export stored. No model was run.",
+ "model": {"name": "image_cpu_convnext_atto", "created_utc": "2026-12-24T18:54:24Z"},
+ "inputs": {
+  "logits": {"path": "runs/image_cpu_convnext_atto/export_logits.npz", "sha256": "865c09da96de9b80d2fb7f5faa737eaa2ee297eef24d07a557fcb885e6c4acb9"},
+  "model_meta": {"path": "web/model/model_meta.json", "sha256": "c00dd90e9c921a8f6f957b76fc8009ba9b21e8c701aa916b43dd21514193752b"},
+  "export_report": {"path": "reports/export_report.json", "sha256": "b1681c1bf21d5c7ec39bf6dc55d28b8bcd67c8e3607c1d1c9cac7faefda161b2"},
+  "manifest_ptbxl": {"path": "data/processed/ptbxl/manifest.csv", "sha256": "eb7e6f6e68ac2bfa8a3369927b7f1a99c76ede1a8be27ffb7d17f3cba711deb3"},
+  "manifest_chongqing": {"path": "data/processed/chongqing/manifest.csv", "sha256": "7667577ac551d727dcd4854786be87a05b611bd47ce4a2257c6daf4d96bf3bc4"},
+  "manifest_mimic_iv_ecg": {"path": "data/processed/mimic_iv_ecg/manifest.csv", "sha256": "10894283d14f86e07c5b6b3dccad834857fc19e4e03be9546e858850fa088874"},
+  "chongqing_table": {"path": "data/raw/chongqing/csv/CSV/train.csv", "sha256": "15fdb9b576da88acc31d07612e457848a3d3502ea4955ffd3fed845968310907"},
+  "ptbxl_database": {"path": "data/raw/ptb-xl/ptb-xl-a-large-publicly-available-electrocardiography-dataset-1.0.3/ptbxl_database.csv", "sha256": "7600de9c1b27d181d850b3c6038a35d7c3ddb6bb33b702e3a20252a6859d216b"}
+ },
+ "how_to_read": {
+  "counts": "Every count is a number of ECGs.",
+  "shares": "A share is k / n as a fraction from 0 to 1, rounded to 4 decimals.",
+  "probabilities": "A probability (median, mean_predicted, maximum, percentile_99) is the calibrated output of a head as a fraction from 0 to 1, rounded to 6 decimals.",
+  "splits": "val is the validation split, test is the test split, train is the training split.",
+  "bands": "low, intermediate and high are the bands of the page: the two cuts of the head in model_meta.json, the rule of ecgai.meta.risk_band.",
+  "input_check": "The input check of the page is not applied: every picture counts, also one that the page would refuse as not being an ECG page.",
+  "null": "null means that the value cannot be computed because the group holds no ECG."
+ },
+ "method_check": {
+  "what": "Before any block: the band counts of every head with bands, recomputed from the stored logits with the calibration and the cuts of model_meta.json, must equal the counts that the export stored in model_meta.json. The script stops when one differs.",
+  "pictures": "one picture per ECG as the export chooses it (the clean page or the simulated photo, by a fixed hash of the ECG id)",
+  "passed": true,
+  "omi_test": {
+   "recomputed": {
+    "low": {"n": 489, "n_pos": 3},
+    "intermediate": {"n": 188, "n_pos": 26},
+    "high": {"n": 116, "n_pos": 58}
+   },
+   "stored_in_model_meta": {
+    "low": {"n": 489, "n_pos": 3},
+    "intermediate": {"n": 188, "n_pos": 26},
+    "high": {"n": 116, "n_pos": 58}
+   },
+   "equal": true
+  },
+  "all_heads_with_bands": {
+   "heads": ["acute_mi", "af_risk_1y", "af_risk_5y", "afib_flutter", "aux_age_gt40", "aux_age_gt60", "aux_age_gt75", "aux_male", "av_block_1", "ischemic_sttc", "lbbb", "lvh", "mi_any", "normal_ecg", "omi", "paced", "rbbb"],
+   "tables_compared": 34,
+   "tables_equal": 34
+  },
+  "export_report_names_this_model_meta": true
+ },
+ "sinus_rule": {
+  "what": "The rule that hides both new AF rows fires when the atrial fibrillation or flutter row or the paced rhythm row is in its high band. af_ecgs are ECGs labeled with atrial fibrillation or flutter, paced_ecgs are ECGs labeled paced. missed: the rule does not fire, so it does not hide the new AF rows although they mean nothing there. missed_with_..._high: missed ECGs whose new AF row is in its high band. missed_by_..._row_alone: what that one row would miss without the other. new_af_index_ecgs are the ECGs with the new AF label (sinus rhythm, no AF so far, not paced); there a rule that fires hides the rows by mistake. The input check of the page is not applied: a picture that the page would refuse counts as well.",
+  "pictures": {"clean": "clean pages", "photo": "simulated photos", "varied": "varied pages (test split only)", "one_per_ecg": "one picture per ECG as the export chooses it (the clean page or the simulated photo, by a fixed hash of the ECG id)"},
+  "val": {
+   "clean": {
+    "af_ecgs": {"n": 357, "rule_fires": 327, "missed": 30, "missed_share": 0.084, "missed_by_afib_flutter_row_alone": 34, "missed_with_af_risk_1y_high": 16, "missed_with_af_risk_5y_high": 17},
+    "paced_ecgs": {"n": 29, "rule_fires": 27, "missed": 2, "missed_share": 0.069, "missed_by_paced_row_alone": 2, "missed_with_af_risk_1y_high": 1, "missed_with_af_risk_5y_high": 1},
+    "new_af_index_ecgs": {"af_risk_1y": {"n": 4702, "hidden_by_mistake": 81, "hidden_share": 0.0172}, "af_risk_5y": {"n": 1410, "hidden_by_mistake": 23, "hidden_share": 0.0163}}
+   },
+   "photo": {
+    "af_ecgs": {"n": 357, "rule_fires": 327, "missed": 30, "missed_share": 0.084, "missed_by_afib_flutter_row_alone": 36, "missed_with_af_risk_1y_high": 17, "missed_with_af_risk_5y_high": 21},
+    "paced_ecgs": {"n": 29, "rule_fires": 27, "missed": 2, "missed_share": 0.069, "missed_by_paced_row_alone": 2, "missed_with_af_risk_1y_high": 0, "missed_with_af_risk_5y_high": 2},
+    "new_af_index_ecgs": {"af_risk_1y": {"n": 4702, "hidden_by_mistake": 125, "hidden_share": 0.0266}, "af_risk_5y": {"n": 1410, "hidden_by_mistake": 38, "hidden_share": 0.027}}
+   },
+   "one_per_ecg": {
+    "af_ecgs": {"n": 357, "rule_fires": 326, "missed": 31, "missed_share": 0.0868, "missed_by_afib_flutter_row_alone": 35, "missed_with_af_risk_1y_high": 19, "missed_with_af_risk_5y_high": 21},
+    "paced_ecgs": {"n": 29, "rule_fires": 27, "missed": 2, "missed_share": 0.069, "missed_by_paced_row_alone": 2, "missed_with_af_risk_1y_high": 1, "missed_with_af_risk_5y_high": 2},
+    "new_af_index_ecgs": {"af_risk_1y": {"n": 4702, "hidden_by_mistake": 99, "hidden_share": 0.0211}, "af_risk_5y": {"n": 1410, "hidden_by_mistake": 27, "hidden_share": 0.0191}}
+   }
+  },
+  "test": {
+   "clean": {
+    "af_ecgs": {"n": 361, "rule_fires": 312, "missed": 49, "missed_share": 0.1357, "missed_by_afib_flutter_row_alone": 52, "missed_with_af_risk_1y_high": 28, "missed_with_af_risk_5y_high": 30},
+    "paced_ecgs": {"n": 28, "rule_fires": 25, "missed": 3, "missed_share": 0.1071, "missed_by_paced_row_alone": 6, "missed_with_af_risk_1y_high": 2, "missed_with_af_risk_5y_high": 2},
+    "new_af_index_ecgs": {"af_risk_1y": {"n": 4783, "hidden_by_mistake": 83, "hidden_share": 0.0174}, "af_risk_5y": {"n": 1378, "hidden_by_mistake": 17, "hidden_share": 0.0123}}
+   },
+   "photo": {
+    "af_ecgs": {"n": 361, "rule_fires": 314, "missed": 47, "missed_share": 0.1302, "missed_by_afib_flutter_row_alone": 49, "missed_with_af_risk_1y_high": 23, "missed_with_af_risk_5y_high": 25},
+    "paced_ecgs": {"n": 28, "rule_fires": 25, "missed": 3, "missed_share": 0.1071, "missed_by_paced_row_alone": 6, "missed_with_af_risk_1y_high": 1, "missed_with_af_risk_5y_high": 0},
+    "new_af_index_ecgs": {"af_risk_1y": {"n": 4783, "hidden_by_mistake": 152, "hidden_share": 0.0318}, "af_risk_5y": {"n": 1378, "hidden_by_mistake": 31, "hidden_share": 0.0225}}
+   },
+   "varied": {
+    "af_ecgs": {"n": 361, "rule_fires": 312, "missed": 49, "missed_share": 0.1357, "missed_by_afib_flutter_row_alone": 55, "missed_with_af_risk_1y_high": 24, "missed_with_af_risk_5y_high": 29},
+    "paced_ecgs": {"n": 28, "rule_fires": 25, "missed": 3, "missed_share": 0.1071, "missed_by_paced_row_alone": 7, "missed_with_af_risk_1y_high": 1, "missed_with_af_risk_5y_high": 1},
+    "new_af_index_ecgs": {"af_risk_1y": {"n": 4783, "hidden_by_mistake": 171, "hidden_share": 0.0358}, "af_risk_5y": {"n": 1378, "hidden_by_mistake": 38, "hidden_share": 0.0276}}
+   },
+   "one_per_ecg": {
+    "af_ecgs": {"n": 361, "rule_fires": 313, "missed": 48, "missed_share": 0.133, "missed_by_afib_flutter_row_alone": 49, "missed_with_af_risk_1y_high": 27, "missed_with_af_risk_5y_high": 28},
+    "paced_ecgs": {"n": 28, "rule_fires": 25, "missed": 3, "missed_share": 0.1071, "missed_by_paced_row_alone": 6, "missed_with_af_risk_1y_high": 2, "missed_with_af_risk_5y_high": 2},
+    "new_af_index_ecgs": {"af_risk_1y": {"n": 4783, "hidden_by_mistake": 117, "hidden_share": 0.0245}, "af_risk_5y": {"n": 1378, "hidden_by_mistake": 22, "hidden_share": 0.016}}
+   }
+  }
+ },
+ "omi_vs_stemi_diagnosis": {
+  "what": "Chongqing ECGs with an OMI label (ECG up to 24 hours before angiography). marks_omi: k of the n OMI ECGs are marked. specificity: k of the n ECGs with a negative OMI label are not marked. The STEMI and NSTEMI columns are the hospital's diagnosis for the stay, not a reading of the ECG.",
+  "pictures": "one picture per ECG as the export chooses it (the clean page or the simulated photo, by a fixed hash of the ECG id)",
+  "val": {
+   "ecgs_with_omi_label": {"n": 741, "n_omi": 82},
+   "stemi_diagnosis": {
+    "marks_omi": {"k": 59, "n": 82, "share": 0.7195},
+    "specificity": {"k": 611, "n": 659, "share": 0.9272}
+   },
+   "omi_high_band": {
+    "marks_omi": {"k": 47, "n": 82, "share": 0.5732},
+    "specificity": {"k": 594, "n": 659, "share": 0.9014}
+   },
+   "omi_with_nstemi_diagnosis": {
+    "n": 23,
+    "bands": {"low": 5, "intermediate": 10, "high": 8}
+   },
+   "omi_with_stemi_diagnosis": {
+    "n": 59,
+    "bands": {"low": 3, "intermediate": 17, "high": 39}
+   },
+   "omi_with_neither_diagnosis": {
+    "n": 0,
+    "bands": {"low": 0, "intermediate": 0, "high": 0}
+   },
+   "stemi_diagnosis_without_omi": {
+    "n": 48,
+    "bands": {"low": 4, "intermediate": 21, "high": 23}
+   }
+  },
+  "test": {
+   "ecgs_with_omi_label": {"n": 793, "n_omi": 87},
+   "stemi_diagnosis": {
+    "marks_omi": {"k": 61, "n": 87, "share": 0.7011},
+    "specificity": {"k": 668, "n": 706, "share": 0.9462}
+   },
+   "omi_high_band": {
+    "marks_omi": {"k": 58, "n": 87, "share": 0.6667},
+    "specificity": {"k": 648, "n": 706, "share": 0.9178}
+   },
+   "omi_with_nstemi_diagnosis": {
+    "n": 26,
+    "bands": {"low": 2, "intermediate": 13, "high": 11}
+   },
+   "omi_with_stemi_diagnosis": {
+    "n": 61,
+    "bands": {"low": 1, "intermediate": 13, "high": 47}
+   },
+   "omi_with_neither_diagnosis": {
+    "n": 0,
+    "bands": {"low": 0, "intermediate": 0, "high": 0}
+   },
+   "stemi_diagnosis_without_omi": {
+    "n": 38,
+    "bands": {"low": 6, "intermediate": 12, "high": 20}
+   }
+  }
+ },
+ "omi_on_ptbxl": {
+  "what": "The OMI row on PTB-XL ECGs. PTB-XL has no angiography, so nothing here is an OMI label. in_high_band: how many of these ECGs carry the acute stage label (the label of the acute MI pattern row) and how many an infarction statement. infarct_chronic_stage: infarction statement with stage III or II to III in the field infarction_stadium1. infarct_stage_unknown: infarction statement with the stage \"unknown\". no_infarction_or_ischemia_statement: no infarction of any age, no acute MI pattern, no ischemic ST-T statement.",
+  "pictures": "clean pages",
+  "val": {
+   "ecgs": {
+    "n": 2183,
+    "bands": {"low": 1758, "intermediate": 351, "high": 74},
+    "high_share": 0.0339
+   },
+   "in_high_band": {"n": 74, "with_acute_stage_label": 5, "with_infarction_statement": 56},
+   "infarct_chronic_stage": {
+    "n": 166,
+    "bands": {"low": 66, "intermediate": 79, "high": 21},
+    "high_share": 0.1265
+   },
+   "infarct_stage_unknown": {
+    "n": 206,
+    "bands": {"low": 67, "intermediate": 110, "high": 29},
+    "high_share": 0.1408
+   },
+   "no_infarction_or_ischemia_statement": {
+    "n": 1495,
+    "bands": {"low": 1414, "intermediate": 75, "high": 6},
+    "high_share": 0.004
+   }
+  },
+  "test": {
+   "ecgs": {
+    "n": 2198,
+    "bands": {"low": 1812, "intermediate": 314, "high": 72},
+    "high_share": 0.0328
+   },
+   "in_high_band": {"n": 72, "with_acute_stage_label": 7, "with_infarction_statement": 59},
+   "infarct_chronic_stage": {
+    "n": 166,
+    "bands": {"low": 81, "intermediate": 66, "high": 19},
+    "high_share": 0.1145
+   },
+   "infarct_stage_unknown": {
+    "n": 204,
+    "bands": {"low": 85, "intermediate": 91, "high": 28},
+    "high_share": 0.1373
+   },
+   "no_infarction_or_ischemia_statement": {
+    "n": 1493,
+    "bands": {"low": 1421, "intermediate": 69, "high": 3},
+    "high_share": 0.002
+   }
+  }
+ },
+ "acute_mi_by_time": {
+  "what": "Chongqing ECGs of the acute MI row by the time from the ECG to angiography. within_24h: up to 24 hours, the group the OMI row is calibrated on. beyond_24h: more than 24 hours. share: ECGs with an acute MI diagnosis. mean_predicted: mean acute MI probability of the same ECGs. raw_file: every row of the Chongqing table, all splits.",
+  "pictures": "clean pages (for mean_predicted)",
+  "val": {
+   "all": {"n": 1729, "n_acute_mi": 263, "share": 0.1521, "mean_predicted": 0.152077},
+   "within_24h": {"n": 741, "n_acute_mi": 172, "share": 0.2321, "mean_predicted": 0.187083},
+   "beyond_24h": {"n": 988, "n_acute_mi": 91, "share": 0.0921, "mean_predicted": 0.125822},
+   "largest_interval_minutes": 10059,
+   "largest_interval_days": 6.99
+  },
+  "test": {
+   "all": {"n": 1794, "n_acute_mi": 283, "share": 0.1577, "mean_predicted": 0.148682},
+   "within_24h": {"n": 793, "n_acute_mi": 190, "share": 0.2396, "mean_predicted": 0.177852},
+   "beyond_24h": {"n": 1001, "n_acute_mi": 93, "share": 0.0929, "mean_predicted": 0.125574},
+   "largest_interval_minutes": 10056,
+   "largest_interval_days": 6.98
+  },
+  "raw_file": {"n": 17960, "beyond_24h": 10075, "share": 0.561, "largest_interval_minutes": 10079}
+ },
+ "rare_labels": {
+  "what": "The two rows without bands. with_label: ECGs that carry the label; without_label: ECGs labeled as not having it. median, maximum and percentile_99 are probabilities of that row. below_5_percent, below_10_percent and at_50_percent_or_more count ECGs. prevalence: k ECGs with the label of n labeled ECGs, and one_in as in \"1 in N\". acute_mi_pattern_on_omi_ecgs: the acute MI pattern row on the Chongqing ECGs with a positive OMI label.",
+  "pictures": "clean pages",
+  "val": {
+   "acute_mi_pattern": {
+    "with_label": {"n": 11, "median": 0.176972, "below_5_percent": 3, "below_10_percent": 4, "at_50_percent_or_more": 1, "maximum": 0.774091},
+    "without_label": {"n": 1801, "median": 0.000252, "percentile_99": 0.097198},
+    "prevalence": {"k": 11, "n": 1812, "share": 0.0061, "one_in": 165}
+   },
+   "low_voltage": {
+    "with_label": {"n": 19, "median": 0.037232, "below_5_percent": 13, "below_10_percent": 18, "at_50_percent_or_more": 0, "maximum": 0.262089},
+    "without_label": {"n": 2164, "median": 0.002799, "percentile_99": 0.093748},
+    "prevalence": {"k": 19, "n": 2183, "share": 0.0087, "one_in": 115}
+   },
+   "acute_mi_pattern_on_omi_ecgs": {"n": 82, "median": 0.049754, "below_5_percent": 41}
+  },
+  "test": {
+   "acute_mi_pattern": {
+    "with_label": {"n": 14, "median": 0.037369, "below_5_percent": 8, "below_10_percent": 9, "at_50_percent_or_more": 4, "maximum": 0.767809},
+    "without_label": {"n": 1810, "median": 0.000244, "percentile_99": 0.074583},
+    "prevalence": {"k": 14, "n": 1824, "share": 0.0077, "one_in": 130}
+   },
+   "low_voltage": {
+    "with_label": {"n": 18, "median": 0.054759, "below_5_percent": 9, "below_10_percent": 16, "at_50_percent_or_more": 0, "maximum": 0.187553},
+    "without_label": {"n": 2180, "median": 0.002743, "percentile_99": 0.095346},
+    "prevalence": {"k": 18, "n": 2198, "share": 0.0082, "one_in": 122}
+   },
+   "acute_mi_pattern_on_omi_ecgs": {"n": 87, "median": 0.049211, "below_5_percent": 44}
+  }
+ },
+ "omi_above_acute_mi": {
+  "what": "k of the n Chongqing ECGs of the split have an OMI probability above their acute MI probability, although every OMI is an acute MI.",
+  "pictures": {"clean": "clean pages", "photo": "simulated photos", "varied": "varied pages (test split only)", "one_per_ecg": "one picture per ECG as the export chooses it (the clean page or the simulated photo, by a fixed hash of the ECG id)"},
+  "val": {
+   "clean": {"k": 114, "n": 1729, "share": 0.0659},
+   "photo": {"k": 154, "n": 1729, "share": 0.0891},
+   "one_per_ecg": {"k": 131, "n": 1729, "share": 0.0758}
+  },
+  "test": {
+   "clean": {"k": 132, "n": 1794, "share": 0.0736},
+   "photo": {"k": 182, "n": 1794, "share": 0.1014},
+   "varied": {"k": 271, "n": 1794, "share": 0.1511},
+   "one_per_ecg": {"k": 163, "n": 1794, "share": 0.0909}
+  }
+ },
+ "auroc_drop": {
+  "what": "Copied from the \"test\" block of the export report, nothing is recomputed: test AUROC on clean pages minus test AUROC on simulated photos, and minus test AUROC on varied pages, over the heads of the README results table. A negative drop means the head did better on the other pictures.",
+  "pictures": "clean pages against simulated photos and against varied pages, test split",
+  "heads": ["omi", "af_risk_1y", "af_risk_5y", "acute_mi", "acute_mi_pattern", "mi_any", "ischemic_sttc", "lvh", "low_voltage", "afib_flutter", "lbbb", "rbbb", "av_block_1", "paced", "normal_ecg"],
+  "clean_to_photo": {
+   "mean": 0.0095,
+   "median": 0.0072,
+   "smallest": {"head": "lbbb", "name": "Left bundle branch block", "drop": -0.0003},
+   "largest": {"head": "low_voltage", "name": "Low QRS voltage", "drop": 0.038},
+   "per_head": {
+    "omi": 0.0136,
+    "af_risk_1y": 0.0037,
+    "af_risk_5y": 0.0072,
+    "acute_mi": 0.0023,
+    "acute_mi_pattern": 0.0105,
+    "mi_any": 0.0108,
+    "ischemic_sttc": 0.0031,
+    "lvh": 0.0152,
+    "low_voltage": 0.038,
+    "afib_flutter": 0.005,
+    "lbbb": -0.0003,
+    "rbbb": 0.0019,
+    "av_block_1": 0.0112,
+    "paced": 0.0171,
+    "normal_ecg": 0.0031
+   }
+  },
+  "clean_to_varied": {
+   "mean": 0.0237,
+   "median": 0.0263,
+   "smallest": {"head": "lbbb", "name": "Left bundle branch block", "drop": -0.0007},
+   "largest": {"head": "omi", "name": "Occlusion MI (OMI)", "drop": 0.0426},
+   "per_head": {
+    "omi": 0.0426,
+    "af_risk_1y": 0.0144,
+    "af_risk_5y": 0.0329,
+    "acute_mi": 0.0319,
+    "acute_mi_pattern": 0.0205,
+    "mi_any": 0.0263,
+    "ischemic_sttc": 0.0084,
+    "lvh": 0.0383,
+    "low_voltage": 0.0377,
+    "afib_flutter": 0.0136,
+    "lbbb": -0.0007,
+    "rbbb": 0.0016,
+    "av_block_1": 0.0375,
+    "paced": 0.0373,
+    "normal_ecg": 0.014
+   }
+  }
+ },
+ "omi_negatives_without_acute_mi": {
+  "what": "Chongqing ECGs with a negative OMI label, from the manifest: how many carry no acute MI diagnosis. Validation and test negatives are ECGs up to 24 hours before angiography; training negatives are not limited to that window.",
+  "pictures": "none (labels only)",
+  "test": {"n_negatives": 706, "without_acute_mi": 603, "share": 0.8541},
+  "val": {"n_negatives": 659, "without_acute_mi": 569, "share": 0.8634},
+  "train": {"n_negatives": 13527, "without_acute_mi": 12302, "share": 0.9094},
+  "all": {"n_negatives": 14892, "without_acute_mi": 13474, "share": 0.9048}
+ },
+ "omi_paced": {
+  "what": "Chongqing ECGs with an OMI label (ECG up to 24 hours before angiography) that the Chongqing table flags in its Paced column. n_omi: how many of them are an OMI. bands: the OMI band of these ECGs. The table does not say what the Paced column means exactly.",
+  "pictures": "one picture per ECG as the export chooses it (the clean page or the simulated photo, by a fixed hash of the ECG id)",
+  "val": {
+   "paced_ecgs_with_omi_label": {
+    "n": 17,
+    "n_omi": 4,
+    "bands": {"low": 12, "intermediate": 5, "high": 0}
+   },
+   "paced_omi_ecgs": {
+    "n": 4,
+    "bands": {"low": 2, "intermediate": 2, "high": 0}
+   }
+  },
+  "test": {
+   "paced_ecgs_with_omi_label": {
+    "n": 16,
+    "n_omi": 2,
+    "bands": {"low": 5, "intermediate": 9, "high": 2}
+   },
+   "paced_omi_ecgs": {
+    "n": 2,
+    "bands": {"low": 0, "intermediate": 1, "high": 1}
+   }
+  },
+  "val_and_test": {
+   "paced_ecgs_with_omi_label": {
+    "n": 33,
+    "n_omi": 6,
+    "bands": {"low": 17, "intermediate": 14, "high": 2}
+   },
+   "paced_omi_ecgs": {
+    "n": 6,
+    "bands": {"low": 2, "intermediate": 3, "high": 1}
+   }
+  }
+ }
+}

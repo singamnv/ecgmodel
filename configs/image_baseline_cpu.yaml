@@ -16,7 +16,7 @@
 # Refit:   .venv/bin/python scripts/refit_input_check.py --checkpoint runs/image_baseline_cpu/best.pt --out runs/image_baseline_cpu/best_refit.pt
 #            (about 30 minutes; fits the input check head again so it turns away sideways and upside-down pages; no other head changes)
 # Export:  .venv/bin/python -m ecgai.train.export --checkpoint runs/image_baseline_cpu/best_refit.pt --out runs/image_baseline_cpu/export --n-boot 1000
-#            (once, without --limit; about 40 minutes with the machine to itself). Read runs/image_baseline_cpu/export/export_report.json and
+#            (once, without --limit; about 30 to 60 minutes, depending on what else runs on the machine). Read runs/image_baseline_cpu/export/export_report.json and
 #            the warnings the command prints, then copy BOTH files together:
 #          cp runs/image_baseline_cpu/export/model.onnx runs/image_baseline_cpu/export/model_meta.json web/model/
 # Override any key with --set key=value (values are parsed as YAML), for example
@@ -45,7 +45,8 @@
 # ECGs (omi 0.89, af_risk_1y 0.72, af_risk_5y 0.75), best at the last epoch. Its test results are
 # in README.md and reports/export_report.json.
 # Yardstick: the signal teacher reaches validation AUROC 0.90 for omi and 0.80 for the two AF risk
-# heads from the waveform. The image model should come close on clean pages, not beat it.
+# heads from the waveform. It is a reference, not an upper limit: on test the image model
+# scores above it on some heads.
 #
 # From the start of the run until after the export, do not change ecgai/tasks.py, ecgai/render,
 # ecgai/preprocess.py or data/processed: the checkpoint, the evaluation images and the labels

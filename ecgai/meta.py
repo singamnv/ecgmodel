@@ -90,7 +90,7 @@ Result object (ModelMeta.predict_response, and predictResponse in web/meta.js)
 Estimates that do not apply to the ECG ("applies", the single definition is sinus_only_rule_fires)
     The heads in SINUS_ONLY_TASKS (new atrial fibrillation within 1 and 5 years) are defined
     only for ECGs in sinus rhythm without pacing. On an ECG that is in atrial fibrillation or
-    paced they return the high band in more than 9 of 10 cases, and that output means nothing.
+    paced they return the high band in about 9 of 10 cases, and that output means nothing.
     Rule: when, in the same result, a head in RHYTHM_GATE_TASKS (atrial fibrillation or flutter
     now, paced rhythm) is in its "high" band, every head in SINUS_ONLY_TASKS gets
     "applies": false and "applies_note": APPLIES_NOTE. Its "probability" and "band" stay in

@@ -1,6 +1,6 @@
 /**
- * Number formatting and the texts that explain risk bands. Pure functions, no DOM access, so
- * they can be tested in Node (web/tests/unit.mjs).
+ * Number formatting, the texts that explain the bands, and the fixed line under the name of a
+ * row. Pure functions, no DOM access, so they can be tested in Node (web/tests/unit.mjs).
  *
  * Band rule (the single definition is ecgai.meta.risk_band):
  *   lo = min(sens90.threshold, spec90.threshold);  hi = max(of the same two)
@@ -164,7 +164,9 @@ function bandCountSentence(counts, kind, subject = "") {
 /**
  * The sentence shown inside a result row, under the name. It says what the band chip means and
  * how many validation ECGs in that band were positive, so that "High" next to a small
- * percentage is not read as "probable".
+ * percentage is not read as "probable" and "Low" is not read as a rule-out. The counts come
+ * from the thresholds object (bands and n_pos). Without them the sentence says in words what
+ * the cut does.
  *
  * @param {string|null} band     "low" | "intermediate" | "high" | null
  * @param {object|null} thresholds
@@ -180,14 +182,18 @@ export function bandNote(band, thresholds, kind, extra = 0) {
   const hi = formatCut(cuts.hi.value, digits);
   const noun = positiveNoun(kind);
   const counts = thresholds.bands?.[band];
+  const counted = counts && isNumber(counts.n) && isNumber(counts.n_pos) && counts.n > 0;
   if (band === "high") {
-    const text = `High: at or above the ${hi} cut, which flags at most 10% of validation ECGs without ${noun}.`;
     // Without counts the row cannot show how rare the finding is in this band, so it says it in words.
-    return `${text} ${bandCountSentence(counts, kind) || `High does not mean that ${noun} is likely.`}`;
+    if (!counted) return `High: at or above the ${hi} cut, which flags at most 10% of validation ECGs without ${noun}. High does not mean that ${noun} is likely.`;
+    const share = formatShare(counts.n_pos, counts.n);
+    return `High: at or above the ${hi} cut. ${formatCount(counts.n_pos)} of the ${formatCount(counts.n)} validation ECGs in this band had ${noun} (${share}), ${formatCount(counts.n - counts.n_pos)} did not. High is not a rule-in.`;
   }
   if (band === "low") {
-    const text = `Low: below the ${lo} cut, which still catches at least 90% of validation ECGs with ${noun}.`;
-    return `${text} ${bandCountSentence(counts, kind)}`.trim();
+    // The sentence counts the positives that scored this low, so that Low is not read as a rule-out.
+    if (!counted || !isNumber(thresholds.n_pos)) return `Low: below the ${lo} cut, which still catches at least 90% of validation ECGs with ${noun}. Low is not a rule-out.`;
+    const share = formatShare(counts.n_pos, counts.n);
+    return `Low: below the ${lo} cut. ${formatCount(counts.n_pos)} of the ${formatCount(thresholds.n_pos)} validation ECGs with ${noun} scored this low, and they are ${formatCount(counts.n_pos)} of the ${formatCount(counts.n)} ECGs in this band (${share}). Low is not a rule-out.`;
   }
   return `Intermediate: between the ${lo} cut and the ${hi} cut. ${bandCountSentence(counts, kind, "validation ECGs")}`.trim();
 }
@@ -232,4 +238,94 @@ export function bandDetails(thresholds, kind, extra = 0) {
     ? `These rates were measured on held-out test data${size(test)}, which was not used to choose the cuts.`
     : `These rates were measured on the validation data${size(thresholds)} that was also used to choose the cuts, so they are optimistic. No held-out test rates were stored.`;
   return { bands, cuts: [rateLine(cuts.lo, lo), rateLine(cuts.hi, hi)], source };
+}
+
+// ---------------------------------------------------------------------------------------
+// The fixed line under the name of a row
+// ---------------------------------------------------------------------------------------
+
+/**
+ * The export whose test results the "shipped" parts of ROW_SCOPE quote: model_name and
+ * created_utc of web/model/model_meta.json. After a new export, measure the numbers again,
+ * rewrite the "shipped" parts, and set these two values to the new file.
+ * web/tests/unit.mjs fails while the file and this constant differ.
+ */
+export const MEASURED_ON = Object.freeze({ model_name: "image_cpu_convnext_atto", created_utc: "2026-12-24T18:54:24Z" });
+
+/** The line under the two new AF rows. `span` is "1 year" or "5 years". */
+function sinusScope(span) {
+  return {
+    always:
+      "Only for sinus rhythm ECGs of patients without known atrial fibrillation. " +
+      "Check the rhythm yourself: this row is hidden only when the model flags atrial fibrillation, flutter, or pacing, and that flag can miss. " +
+      "On such an ECG the number means nothing. " +
+      `Calibrated to hospital patients who had another ECG at the same hospital ${span} or more later.`,
+    shipped: "The flag missed about 1 in 7 test ECGs in atrial fibrillation, and likely more on rotated or faint pictures.",
+  };
+}
+
+/** Said in front of the line of a row for which the loaded model stores no cuts, so the row has no band. */
+const NO_BAND = "No band: too few examples.";
+
+/**
+ * One fixed line under the name of a row: what the estimate is for. Shown with and without a
+ * result. Each entry has these parts:
+ *   noBand   optional: NO_BAND. Shown in front of the line when the loaded metadata has no cuts
+ *            for the row. A model that stores cuts for it draws a band, and must not say "No band".
+ *   always   true for any model trained on these datasets (the label and whom it is calibrated to)
+ *   shipped  numbers measured on the test split of the model named in MEASURED_ON. Shown only
+ *            when the loaded metadata is that model, so another export never prints them.
+ */
+export const ROW_SCOPE = Object.freeze({
+  omi: {
+    always:
+      "Calibrated to ECGs taken within 24 hours before angiography at one hospital, where about 1 in 10 is an occlusion MI. " +
+      "A high value mostly means that an acute MI is likely, not that the artery is occluded. A low value excludes nothing.",
+    shipped: "About 6% of the low band test ECGs came with an acute MI (30 of 489).",
+  },
+  af_risk_1y: sinusScope("1 year"),
+  af_risk_5y: sinusScope("5 years"),
+  acute_mi: {
+    always: "A hospital diagnosis, not an ECG reading. Calibrated to patients sent to angiography (ECGs up to 7 days before it), where about 15% had an acute MI.",
+  },
+  acute_mi_pattern: {
+    noBand: NO_BAND,
+    always: "The label is rare (about 1 in 130 ECGs), so the percentage stays small even when the pattern is there. A small number does not exclude ST elevation.",
+    shipped: "Of the 14 labeled test ECGs, 8 scored below 5%. ECGs without the label score about 0.02%.",
+  },
+  low_voltage: {
+    noBand: NO_BAND,
+    always: "The label is rare (about 1 in 120 ECGs), so the percentage stays small even when it is there.",
+    shipped: "The 18 labeled test ECGs scored about 5% (none above 20%). ECGs without the label score about 0.3%.",
+  },
+});
+
+/** True when `meta` stores two usable cuts for the task `key`, so that its row is drawn with a band. */
+function hasBand(key, meta) {
+  const task = Array.isArray(meta?.tasks) ? meta.tasks.find((t) => t && t.key === key) : null;
+  const cuts = bandCuts(task?.thresholds);
+  return cuts !== null && isNumber(cuts.lo.value) && isNumber(cuts.hi.value);
+}
+
+/** True when `meta` (model_meta.json, or the "model" object of a result) is the export named in MEASURED_ON. */
+export function isMeasuredModel(meta) {
+  return Boolean(meta) && meta.model_name === MEASURED_ON.model_name && meta.created_utc === MEASURED_ON.created_utc;
+}
+
+/**
+ * The line under the name of the row `key` for the model described by `meta`: the "noBand"
+ * part when `meta` has no cuts for the row, the "always" part, and the "shipped" part when
+ * `meta` is the export named in MEASURED_ON. Returns "" for a row without a line.
+ *
+ * @param {string} key                                         task key of the row
+ * @param {{model_name?: string, created_utc?: string, tasks?: object[]}|null} meta   the loaded model_meta.json
+ */
+export function rowScope(key, meta) {
+  if (!Object.hasOwn(ROW_SCOPE, key)) return "";
+  const { noBand, always, shipped } = ROW_SCOPE[key];
+  const parts = [];
+  if (noBand && !hasBand(key, meta)) parts.push(noBand);
+  parts.push(always);
+  if (shipped && isMeasuredModel(meta)) parts.push(shipped);
+  return parts.join(" ");
 }
