@@ -22,10 +22,10 @@
 # All keys and their defaults are listed in ecgai/train/train_image.py (DEFAULTS); unknown keys are rejected.
 #
 # What the log must say in the first minute (stop and fix the setup if one line differs):
-#   70036 ECGs from 3 store(s): train 52236, val 3000 of 8818 used for validation
+#   70036 ECGs from 3 store(s): train 52236, val 2000 of 8818 used for validation
 #   teacher logits runs/signal_teacher/teacher_logits.npz: distilling 19 tasks, 100.0% of all ECGs have teacher predictions
 #   kd_home_only: omi is distilled only on ECGs of chongqing ...
-#   schedule: 750 steps per epoch x batch 32, 6000 steps in total, 400 warmup steps, peak lr 2.00e-04
+#   schedule: 300 steps per epoch x batch 32, 6000 steps in total, 400 warmup steps, peak lr 2.00e-04
 #   trainable tasks (20): ...
 #   share of draws per dataset: chongqing 33.3%, mimic_iv_ecg 33.3%, ptbxl 33.3%
 #
@@ -36,6 +36,9 @@
 #                  running train loss must be below its value at step 20 (the loss of a model that
 #                  ignores the image).
 # If a condition fails, stop the run and start again with --set lr=1.0e-4 under another name.
+# The run that produced the shipped model (December 2026) had, after epoch 1 and 2 (13 and 27
+# minutes): aux_ecg_page 0.99 and 0.98, lbbb 0.97 and 0.98, rbbb 0.91 and 1.00, omi 0.75 and 0.79,
+# af_risk_1y 0.66 and 0.69, validation summary 0.77 and 0.82.
 # Yardstick: the signal teacher reaches validation AUROC 0.90 for omi and 0.80 for the two AF risk
 # heads from the waveform. The image model should come close on clean pages, not beat it.
 #
@@ -44,12 +47,15 @@
 # depend on them.
 #
 # Time. Training runs at about 12 images per second on this machine with nothing else running
-# (measured in rehearsals of 20 to 30 steps with rendering in 2 workers; the model alone does 18
-# per second). 8 x 24,000 = 192,000 images then take about 4.5 hours, plus 2 to 3 minutes of
-# validation per epoch: plan for 5 hours. Next to a second multi-threaded job the rate falls
-# below 5 images per second.
-# Whether this schedule reaches a useful model is not known before the run; the stop rule above
-# bounds the loss of time to the first two epochs (about 70 minutes).
+# (rendering in 2 workers; the model alone does 18 per second). 20 x 9,600 = 192,000 images then
+# take about 4.5 hours, plus 1 minute of validation per epoch: plan for 5 hours. Next to a second
+# multi-threaded job the rate falls below 5 images per second.
+# The stop rule above bounds the loss of time to the first two epochs (about 30 minutes).
+#
+# Why ConvNeXt-Atto. In a pilot on this machine ResNet-18 with bf16 trained 1.8 times as many
+# images per second (22 against 12), but at equal training time ConvNeXt-Atto was level or
+# slightly ahead (validation summary 0.816 against 0.807 after about 26 minutes). It is also a
+# third of the size (14 MB against 45 MB as ONNX) and needs no special CPU instructions.
 
 name: image_baseline_cpu
 out_dir: null             # null means runs/<name>
@@ -77,10 +83,10 @@ bf16: false               # true: bfloat16 autocast for the training steps on CP
 
 # ---- schedule --------------------------------------------------------------------------------
 # An epoch is samples_per_epoch weighted draws (with replacement), not a pass over the data.
-# 8 x 24000 = 192,000 rendered images in 6,000 optimizer steps. Fewer, longer epochs than before
-# (12 x 16000): the same number of images with 8 validations instead of 12.
-epochs: 8
-samples_per_epoch: 24000  # null means one draw per train ECG
+# 20 x 9600 = 192,000 rendered images in 6,000 optimizer steps. An epoch is 300 steps, about 13
+# minutes, followed by 1 minute of validation.
+epochs: 20
+samples_per_epoch: 9600   # null means one draw per train ECG
 batch_size: 32
 lr: 2.0e-4                # peak AdamW learning rate: linear warmup per step, then cosine decay to zero.
                           #   scripts/overfit_check.py: this value fits 48 fixed pages even without warmup,
@@ -112,7 +118,7 @@ kd_home_only: [omi]       # distill these tasks only on ECGs of the datasets tha
 # ---- data ------------------------------------------------------------------------------------
 train_profile: train      # render profile of training images (ecgai/render): layouts, styles, photo effects
 val_profile: clean        # per-epoch validation and model selection use fixed clean pages of the val split
-limit_val: 3000           # use about this many of the 8818 val ECGs per epoch (a fixed subset); null uses all
+limit_val: 2000           # use about this many of the 8818 val ECGs per epoch (a fixed subset); null uses all
 val_keep_positives: true  # the subset keeps EVERY val ECG that is positive for a clinical target (omi, AF
                           # risk) and fills up with a random sample of the rest. The AUROC of a head does
                           # not depend on the share of positives, so this is fine for choosing the best

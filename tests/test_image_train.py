@@ -458,7 +458,7 @@ def test_shipped_image_configs_are_valid(name):
     assert cfg["kd_labeled_weight"] == 0.5 and cfg["kd_home_only"] == ["omi"] and cfg["kd_weight"] == 1.0
     assert cfg["lr"] <= 2e-4 and cfg["val_profile"] == "clean" and cfg["val_keep_positives"] is True and cfg["non_ecg_share"] == 0.05
     if name == "image_baseline_cpu.yaml":
-        assert cfg["limit_val"] == 3000 and cfg["bf16"] is False and cfg["channels_last"] is False
+        assert cfg["limit_val"] == 2000 and cfg["bf16"] is False and cfg["channels_last"] is False
         assert 180_000 <= total * cfg["batch_size"] <= 200_000  # about 5 hours on the 4-core machine
 
 
