@@ -1113,6 +1113,21 @@ def test_scripts_that_need_the_signal_store_say_so_when_it_is_missing(model_dir,
     assert not (tmp_path / "samples").exists()
 
 
+def test_static_host_headers_file_matches_the_server(model_dir, tmp_path):
+    """web/_headers gives a static host (Cloudflare Pages, Netlify) the headers that ecgai.serve sends."""
+    lines = [line for line in (ROOT / "web" / "_headers").read_text().splitlines() if line.strip() and not line.startswith("#")]
+    assert lines[0] == "/*" and all(line.startswith("  ") for line in lines[1:])
+    listed = dict(line.strip().split(": ", 1) for line in lines[1:])
+    assert listed.pop("Cache-Control") == "no-cache"
+    assert listed == serve_app._SECURITY_HEADERS
+    # The file is for the host, not for visitors: this server does not hand it out.
+    assert "_headers" in serve_app._UNSERVED_TOP_LEVEL
+    (tmp_path / "index.html").write_text("<!doctype html><title>t</title>")
+    (tmp_path / "_headers").write_text("/*\n  X-Test: 1\n")
+    c = TestClient(create_app(model_dir=model_dir, web_dir=tmp_path))
+    assert c.get("/").status_code == 200 and c.get("/_headers").status_code == 404
+
+
 def test_check_web_model_requires_files_from_one_export(model_dir, tmp_path):
     """All three paths read the same two files, so a metadata file of another model must be caught by the hashes of the export report."""
     no_store = ("--store", tmp_path / "no_store", "--skip-browser")

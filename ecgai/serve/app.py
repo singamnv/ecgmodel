@@ -89,7 +89,8 @@ UPLOAD_IDLE_TIMEOUT_S = 10.0
 UPLOAD_READ_TIMEOUT_S = 60.0
 
 # Paths under the web directory that are development files, not part of the served app.
-_UNSERVED_TOP_LEVEL = frozenset({"tests", "scripts", "node_modules", "package.json", "package-lock.json", "README.md"})
+# _headers is read by static hosts (it lists the same headers that this server sends itself).
+_UNSERVED_TOP_LEVEL = frozenset({"tests", "scripts", "node_modules", "package.json", "package-lock.json", "README.md", "_headers"})
 # The only files served from the model directory, whatever else an export run left there.
 _MODEL_FILES = frozenset({"model.onnx", "model_meta.json"})
 

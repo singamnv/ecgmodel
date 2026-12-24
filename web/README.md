@@ -30,8 +30,16 @@ because the page only needs the files in this folder. Two differences from `ecga
 - Threads: the Python server sends the cross-origin isolation headers
   (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`)
   that browsers require for multi-threaded WebAssembly. Without them the model runs on one
-  thread. Add the two headers on your static host to get threads.
+  thread. `web/_headers` lists these and the other security headers of the server (among
+  them the Content-Security-Policy that keeps the page from loading or sending anything
+  outside its own site) in the format that Cloudflare Pages and Netlify read. On another
+  static host, set the same headers in its configuration.
 - `?server=1` needs the `/api` endpoints, so it only works with `ecgai.serve`.
+
+To put the page online as a static site, publish these files and folders of `web/`:
+`index.html`, `styles.css`, `favicon.svg`, `app.js`, `format.js`, `meta.js`, `preprocess.js`,
+`startup-check.js`, `_headers`, `vendor/`, `model/` and `samples/`. The folders `tests/` and
+`scripts/` are for development and are not needed online.
 
 Query options: `?server=1` sends the image to `/api/predict` instead of running the model in
 the browser (old devices, parity tests). `?threads=N` caps the WebAssembly thread count.

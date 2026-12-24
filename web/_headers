@@ -1,0 +1,12 @@
+# Response headers for static hosts that read a _headers file (Cloudflare Pages, Netlify).
+# This is the same set that ecgai.serve sends; tests/test_serve.py keeps the two in step.
+# The policy lets the page load only its own files, so a pasted picture cannot be sent
+# anywhere. The three Cross-Origin headers give the model several threads in the browser.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+  Cache-Control: no-cache
