@@ -1,0 +1,38 @@
+# 1D signal teacher: a compact ResNet on the raw 12-lead waveforms.
+# Run:   .venv/bin/python -m ecgai.train.train_signal --config configs/signal_teacher.yaml
+# Override any key with --set key=value (values are parsed as YAML), for example
+#        --set epochs=3 torch_threads=2 out_dir=runs/signal_smoke
+# All keys and their defaults are listed in ecgai/train/train_signal.py (DEFAULTS).
+
+name: signal_teacher
+out_dir: null       # null means runs/<name>
+
+# Signal stores to train on (see ecgai/core.py). Add more stores as they are converted;
+# every store contributes labels only for the tasks it has y_<task> columns for.
+stores:
+  - data/processed/ptbxl
+  - data/processed/chongqing
+  - data/processed/mimic_iv_ecg
+  # - data/processed/echonext   # needs a signed PhysioNet data use agreement, see README
+
+# Optimization
+epochs: 16
+batch_size: 64
+lr: 2.0e-3          # peak AdamW learning rate: linear warmup, then cosine decay to zero
+weight_decay: 0.05  # applied to convolution and linear weights only
+ema_decay: 0.999    # validation, model selection, and the teacher logits use the EMA weights
+seed: 0
+
+# Model (ecgai/models/signal_model.py): width 32 and depth 2 give about 2.2 million parameters
+width: 32
+depth: 2
+drop: 0.2
+
+# A task is trained only if the train split has at least this many labeled positives (and as many
+# negatives) and the val split has at least 5 of each.
+min_pos: 20
+
+# Hardware
+torch_threads: 4
+num_workers: 0      # reading waveforms from the memory map is not the bottleneck
+bf16: false         # true: bfloat16 autocast, about 2x faster on CPUs with AVX512-BF16 or AMX

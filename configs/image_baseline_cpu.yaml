@@ -1,0 +1,74 @@
+# Image model baseline sized for a 4-core CPU without a GPU: ConvNeXt-Atto on 320 x 448 gray images
+# rendered on the fly from PTB-XL.
+#
+# Run:     .venv/bin/python -m ecgai.train.train_image --config configs/image_baseline_cpu.yaml
+# Resume:  add --resume (continues exactly from OUT/last.pt, also after a kill in mid-epoch)
+# Watch:   tail -f runs/image_baseline_cpu/train.log
+# Then:    .venv/bin/python -m ecgai.train.evaluate --checkpoint runs/image_baseline_cpu/best.pt --split test --profiles clean eval_photo --out runs/image_baseline_cpu/metrics_test.json
+#          .venv/bin/python -m ecgai.train.export --checkpoint runs/image_baseline_cpu/best.pt --out web/model
+# Override any key with --set key=value (values are parsed as YAML), for example
+#          --set max_steps=60 limit_val=256 out_dir=runs/image_smoke
+# All keys and their defaults are listed in ecgai/train/train_image.py (DEFAULTS); unknown keys are rejected.
+
+name: image_baseline_cpu
+out_dir: null             # null means runs/<name>
+
+# Signal stores to train on (see ecgai/core.py). Every store contributes labels only for the tasks
+# it has y_<task> columns for; the others are masked in the loss.
+stores:
+  - data/processed/ptbxl
+
+# ---- model (ecgai/models/image_model.py) -----------------------------------------------------
+backbone: convnext_atto   # any timm backbone; tested: convnext_atto/pico/nano/tiny, efficientnet_b0/b3, resnet18
+pretrained: false         # true: let timm download ImageNet weights (needs internet access)
+pretrained_file: data/pretrained/convnext_atto_d2-01bb0f51.safe.pth  # local ImageNet weights from scripts/fetch_pretrained.py; null trains from scratch
+height: 320               # model input size in pixels; pages are letterboxed into it (ecgai/preprocess.py).
+width: 448                #   A full 3x4 page gets about 1.6 px per mm of paper at this size.
+drop_rate: 0.1            # dropout on the pooled features before the task heads
+drop_path_rate: 0.0       # stochastic depth inside the backbone
+
+# ---- schedule --------------------------------------------------------------------------------
+# An epoch is samples_per_epoch weighted draws (with replacement), not a pass over the data.
+# 12 x 16000 = 192,000 rendered images in 6,000 optimizer steps.
+epochs: 12
+samples_per_epoch: 16000  # null means one draw per train ECG
+batch_size: 32
+lr: 5.0e-4                # peak AdamW learning rate: linear warmup per step, then cosine decay to zero
+weight_decay: 0.05        # applied to convolution and linear weights only
+warmup_steps: 300         # never more than half of the run
+ema_decay: 0.998          # validation, best.pt, evaluation, and export all use the EMA weights
+grad_clip: 1.0            # max gradient norm; 0 disables clipping
+max_steps: null           # smoke tests: the whole run (schedule included) is at most this many steps
+
+# ---- distillation from the 1D signal teacher (ecgai/train/train_signal.py) --------------------
+# With a teacher file the loss is  masked BCE + kd_weight * BCE against the teacher's probabilities
+# for the tasks both models train. The teacher sees the waveform, so it also supplies a target
+# where the page hides detail. null trains on labels only.
+teacher_logits: null      # for example runs/signal_teacher/teacher_logits.npz
+kd_weight: 1.0
+kd_temperature: 1.0       # both logits are divided by this before the sigmoid
+
+# ---- data ------------------------------------------------------------------------------------
+train_profile: train      # render profile of training images (ecgai/render): layouts, styles, photo effects
+val_profile: clean        # per-epoch validation and model selection use fixed clean pages of the val split
+limit_val: null           # use only this many val ECGs per epoch (a fixed random subset); null uses all
+min_pos: 20               # a task is trained only with at least this many labeled train positives (and as
+                          #   many negatives) and at least 5 of each in val
+# Sampling (ecgai/train/dataset.py, sampling_weights). Every dataset gets a share of the draws
+# proportional to its weight here (default 1.0 each), whatever its size. Within a dataset an ECG is
+# drawn in proportion to
+#   1 + pos_boost * sum over its positive labels of min(pos_cap, 1 / prevalence of that task)
+# counting only trained, non-auxiliary tasks. pos_boost 0 is plain dataset-balanced sampling.
+dataset_weights: null     # for example {ptbxl: 1.0, chongqing: 2.0}
+pos_boost: 0.5
+pos_cap: 10.0
+seed: 0                   # training randomness; evaluation images never depend on it
+
+# ---- hardware and logging --------------------------------------------------------------------
+device: auto              # auto: CUDA when available (with mixed precision), else CPU
+torch_threads: 4          # CPU threads of the training process
+num_workers: 2            # processes that render and preprocess the images (about 18 ms per image each)
+eval_batch_size: 64
+log_every: 20             # progress line (loss, images per second, time left) every this many steps
+save_every: 100           # also write last.pt every this many steps inside an epoch, so a killed run
+                          #   loses a few minutes instead of an epoch; 0 writes it at epoch ends only

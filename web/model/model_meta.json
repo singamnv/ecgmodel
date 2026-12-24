@@ -1,0 +1,894 @@
+{
+  "model_name": "dummy-untrained",
+  "created_utc": "2026-01-01T00:00:00Z",
+  "backbone": "dummy convnet (3 conv layers, random weights)",
+  "preprocess": {
+    "height": 320,
+    "width": 448,
+    "mean": 0.449,
+    "std": 0.226,
+    "pad_value": 255,
+    "channels": 1,
+    "letterbox": true
+  },
+  "tasks": [
+    {
+      "key": "omi",
+      "name": "Occlusion MI (OMI)",
+      "group": "target",
+      "kind": "diagnosis",
+      "description": "Acute culprit coronary occlusion on angiography (TIMI flow 0 to 1 before PCI). Labels come from the open Chongqing ACS dataset, where every patient was referred for angiography.",
+      "trained": true,
+      "calibration": {
+        "a": 1.0559,
+        "b": 0.1604
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.836,
+          "auroc_lo": 0.809,
+          "auroc_hi": 0.863,
+          "auprc": 0.495,
+          "n": 1761,
+          "n_pos": 504
+        },
+        "photo": {
+          "auroc": 0.793,
+          "auroc_lo": 0.766,
+          "auroc_hi": 0.82,
+          "auprc": 0.468,
+          "n": 1761,
+          "n_pos": 504
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.132,
+          "sensitivity": 0.9,
+          "specificity": 0.714
+        },
+        "spec90": {
+          "threshold": 0.357,
+          "sensitivity": 0.688,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "chongqing"
+      ]
+    },
+    {
+      "key": "lvsd",
+      "name": "LV systolic dysfunction (LVEF 45% or less)",
+      "group": "target",
+      "kind": "diagnosis",
+      "description": "Left ventricular ejection fraction of 45% or less on an echocardiogram paired with the ECG.",
+      "trained": true,
+      "calibration": {
+        "a": 0.9649,
+        "b": 0.0307
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.862,
+          "auroc_lo": 0.826,
+          "auroc_hi": 0.897,
+          "auprc": 0.359,
+          "n": 2581,
+          "n_pos": 289
+        },
+        "photo": {
+          "auroc": 0.836,
+          "auroc_lo": 0.8,
+          "auroc_hi": 0.871,
+          "auprc": 0.348,
+          "n": 2581,
+          "n_pos": 289
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.089,
+          "sensitivity": 0.9,
+          "specificity": 0.548
+        },
+        "spec90": {
+          "threshold": 0.538,
+          "sensitivity": 0.67,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "echonext"
+      ]
+    },
+    {
+      "key": "shd",
+      "name": "Structural heart disease (composite)",
+      "group": "target",
+      "kind": "diagnosis",
+      "description": "Any echo-confirmed structural heart disease: reduced LVEF, increased LV wall thickness, RV dysfunction, moderate or severe valve disease, pulmonary hypertension, or pericardial effusion.",
+      "trained": true,
+      "calibration": {
+        "a": 1.2904,
+        "b": 0.1693
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.83,
+          "auroc_lo": 0.799,
+          "auroc_hi": 0.86,
+          "auprc": 0.388,
+          "n": 2190,
+          "n_pos": 386
+        },
+        "photo": {
+          "auroc": 0.781,
+          "auroc_lo": 0.751,
+          "auroc_hi": 0.812,
+          "auprc": 0.386,
+          "n": 2190,
+          "n_pos": 386
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.41,
+          "sensitivity": 0.9,
+          "specificity": 0.95
+        },
+        "spec90": {
+          "threshold": 0.22,
+          "sensitivity": 0.96,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "echonext"
+      ]
+    },
+    {
+      "key": "lv_wall_thick",
+      "name": "Increased LV wall thickness (1.3 cm or more)",
+      "group": "target",
+      "kind": "diagnosis",
+      "description": "LV wall thickness of 1.3 cm or more on echo. This is the structural phenotype shared by HCM and cardiac amyloidosis (and by hypertensive heart disease and aortic stenosis). It is a phenocopy screen, not a diagnosis of either disease.",
+      "trained": false,
+      "calibration": null,
+      "metrics": null,
+      "thresholds": null,
+      "train_sources": []
+    },
+    {
+      "key": "hcm",
+      "name": "Hypertrophic cardiomyopathy",
+      "group": "target",
+      "kind": "diagnosis",
+      "description": "Clinically diagnosed hypertrophic cardiomyopathy. No public ECG dataset carries this label; it needs diagnosis-linked credentialed data (MIMIC-IV, HEEDB) or private cohorts.",
+      "trained": false,
+      "calibration": null,
+      "metrics": null,
+      "thresholds": null,
+      "train_sources": []
+    },
+    {
+      "key": "amyloid",
+      "name": "Cardiac amyloidosis",
+      "group": "target",
+      "kind": "diagnosis",
+      "description": "Clinically diagnosed cardiac amyloidosis (ATTR or AL). No public ECG dataset carries this label; it needs diagnosis-linked credentialed data (HEEDB) or private cohorts.",
+      "trained": false,
+      "calibration": null,
+      "metrics": null,
+      "thresholds": null,
+      "train_sources": []
+    },
+    {
+      "key": "af_risk_1y",
+      "name": "Future atrial fibrillation within 1 year",
+      "group": "target",
+      "kind": "risk",
+      "description": "Sinus rhythm ECG from a patient with no AF on any earlier ECG, who has AF or flutter on a later ECG within 1 year. Negatives have a later ECG at 1 year or beyond with no AF up to then.",
+      "trained": false,
+      "calibration": null,
+      "metrics": null,
+      "thresholds": null,
+      "train_sources": []
+    },
+    {
+      "key": "af_risk_5y",
+      "name": "Future atrial fibrillation within 5 years",
+      "group": "target",
+      "kind": "risk",
+      "description": "Sinus rhythm ECG from a patient with no AF on any earlier ECG, who has AF or flutter on a later ECG within 5 years. Negatives have a later ECG at 5 years or beyond with no AF up to then.",
+      "trained": false,
+      "calibration": null,
+      "metrics": null,
+      "thresholds": null,
+      "train_sources": []
+    },
+    {
+      "key": "acute_mi",
+      "name": "Acute MI (STEMI or NSTEMI)",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "Clinical diagnosis of acute myocardial infarction in a patient referred for angiography (Chongqing ACS dataset).",
+      "trained": true,
+      "calibration": {
+        "a": 1.2586,
+        "b": -0.5683
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.863,
+          "auroc_lo": 0.845,
+          "auroc_hi": 0.88,
+          "auprc": 0.395,
+          "n": 6935,
+          "n_pos": 1198
+        },
+        "photo": {
+          "auroc": 0.827,
+          "auroc_lo": 0.81,
+          "auroc_hi": 0.844,
+          "auprc": 0.451,
+          "n": 6935,
+          "n_pos": 1198
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.139,
+          "sensitivity": 0.9,
+          "specificity": 0.744
+        },
+        "spec90": {
+          "threshold": 0.415,
+          "sensitivity": 0.678,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "chongqing"
+      ]
+    },
+    {
+      "key": "acute_mi_pattern",
+      "name": "Acute MI pattern (ST elevation stage)",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "Cardiologist-labeled acute stage of infarction (PTB-XL infarction stadium I or I to II). An ECG pattern label, not an angiographic label.",
+      "trained": true,
+      "calibration": {
+        "a": 1.0554,
+        "b": 0.0024
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.91,
+          "auprc": 0.346,
+          "n": 2180,
+          "n_pos": 26
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.079,
+          "sensitivity": 0.9,
+          "specificity": 0.749
+        },
+        "spec90": {
+          "threshold": 0.37,
+          "sensitivity": 0.801,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl"
+      ]
+    },
+    {
+      "key": "mi_any",
+      "name": "Myocardial infarction pattern (any age)",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "Cardiologist-labeled infarction of any location and age.",
+      "trained": true,
+      "calibration": {
+        "a": 1.2383,
+        "b": -0.2225
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.781,
+          "auroc_lo": 0.745,
+          "auroc_hi": 0.818,
+          "auprc": 0.344,
+          "n": 2609,
+          "n_pos": 271
+        },
+        "photo": {
+          "auroc": 0.742,
+          "auroc_lo": 0.706,
+          "auroc_hi": 0.779,
+          "auprc": 0.326,
+          "n": 2609,
+          "n_pos": 271
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.092,
+          "sensitivity": 0.9,
+          "specificity": 0.674
+        },
+        "spec90": {
+          "threshold": 0.404,
+          "sensitivity": 0.782,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl"
+      ]
+    },
+    {
+      "key": "ischemic_sttc",
+      "name": "Ischemic ST-T changes",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "Cardiologist-labeled ischemic ST-T changes or subendocardial injury.",
+      "trained": true,
+      "calibration": {
+        "a": 1.2818,
+        "b": -0.4796
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.856,
+          "auroc_lo": 0.829,
+          "auroc_hi": 0.883,
+          "auprc": 0.513,
+          "n": 1816,
+          "n_pos": 493
+        },
+        "photo": {
+          "auroc": 0.845,
+          "auroc_lo": 0.818,
+          "auroc_hi": 0.872,
+          "auprc": 0.514,
+          "n": 1816,
+          "n_pos": 493
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.188,
+          "sensitivity": 0.9,
+          "specificity": 0.76
+        },
+        "spec90": {
+          "threshold": 0.557,
+          "sensitivity": 0.731,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl"
+      ]
+    },
+    {
+      "key": "lvh",
+      "name": "LV hypertrophy pattern",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "Cardiologist-labeled left ventricular hypertrophy on the ECG.",
+      "trained": true,
+      "calibration": {
+        "a": 0.9228,
+        "b": 0.0148
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.93,
+          "auroc_lo": 0.901,
+          "auroc_hi": 0.958,
+          "auprc": 0.378,
+          "n": 5116,
+          "n_pos": 446
+        },
+        "photo": {
+          "auroc": 0.887,
+          "auroc_lo": 0.858,
+          "auroc_hi": 0.915,
+          "auprc": 0.362,
+          "n": 5116,
+          "n_pos": 446
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.106,
+          "sensitivity": 0.9,
+          "specificity": 0.692
+        },
+        "spec90": {
+          "threshold": 0.429,
+          "sensitivity": 0.563,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl"
+      ]
+    },
+    {
+      "key": "low_voltage",
+      "name": "Low QRS voltage",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "Low QRS voltage in the frontal and horizontal leads.",
+      "trained": false,
+      "calibration": null,
+      "metrics": null,
+      "thresholds": null,
+      "train_sources": []
+    },
+    {
+      "key": "afib_flutter",
+      "name": "Atrial fibrillation or flutter (current rhythm)",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "The recorded rhythm is atrial fibrillation or atrial flutter.",
+      "trained": true,
+      "calibration": {
+        "a": 0.9981,
+        "b": -0.5953
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.799,
+          "auroc_lo": 0.779,
+          "auroc_hi": 0.819,
+          "auprc": 0.386,
+          "n": 6259,
+          "n_pos": 900
+        },
+        "photo": {
+          "auroc": 0.774,
+          "auroc_lo": 0.754,
+          "auroc_hi": 0.794,
+          "auprc": 0.374,
+          "n": 6259,
+          "n_pos": 900
+        }
+      },
+      "thresholds": null,
+      "train_sources": [
+        "ptbxl"
+      ]
+    },
+    {
+      "key": "lbbb",
+      "name": "Left bundle branch block",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "Complete left bundle branch block.",
+      "trained": true,
+      "calibration": {
+        "a": 1.2051,
+        "b": -0.3266
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.815,
+          "auroc_lo": 0.791,
+          "auroc_hi": 0.84,
+          "auprc": 0.457,
+          "n": 3468,
+          "n_pos": 613
+        },
+        "photo": {
+          "auroc": 0.796,
+          "auroc_lo": 0.771,
+          "auroc_hi": 0.82,
+          "auprc": 0.375,
+          "n": 3468,
+          "n_pos": 613
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.061,
+          "sensitivity": 0.9,
+          "specificity": 0.717
+        },
+        "spec90": {
+          "threshold": 0.414,
+          "sensitivity": 0.744,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl"
+      ]
+    },
+    {
+      "key": "rbbb",
+      "name": "Right bundle branch block",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "Complete right bundle branch block.",
+      "trained": true,
+      "calibration": {
+        "a": 0.8643,
+        "b": -0.299
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.862,
+          "auroc_lo": 0.833,
+          "auroc_hi": 0.891,
+          "auprc": 0.476,
+          "n": 2015,
+          "n_pos": 422
+        },
+        "photo": {
+          "auroc": 0.818,
+          "auroc_lo": 0.789,
+          "auroc_hi": 0.848,
+          "auprc": 0.457,
+          "n": 2015,
+          "n_pos": 422
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.105,
+          "sensitivity": 0.9,
+          "specificity": 0.579
+        },
+        "spec90": {
+          "threshold": 0.462,
+          "sensitivity": 0.538,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl"
+      ]
+    },
+    {
+      "key": "av_block_1",
+      "name": "First degree AV block",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "First degree AV block.",
+      "trained": true,
+      "calibration": {
+        "a": 0.9016,
+        "b": -0.373
+      },
+      "metrics": null,
+      "thresholds": null,
+      "train_sources": [
+        "ptbxl"
+      ]
+    },
+    {
+      "key": "paced",
+      "name": "Paced rhythm",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "Artificial pacemaker rhythm.",
+      "trained": true,
+      "calibration": {
+        "a": 1.1448,
+        "b": -0.1997
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.818,
+          "auroc_lo": 0.799,
+          "auroc_hi": 0.838,
+          "auprc": 0.367,
+          "n": 5707,
+          "n_pos": 924
+        },
+        "photo": {
+          "auroc": 0.788,
+          "auroc_lo": 0.768,
+          "auroc_hi": 0.808,
+          "auprc": 0.404,
+          "n": 5707,
+          "n_pos": 924
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.094,
+          "sensitivity": 0.9,
+          "specificity": 0.634
+        },
+        "spec90": {
+          "threshold": 0.542,
+          "sensitivity": 0.552,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl"
+      ]
+    },
+    {
+      "key": "normal_ecg",
+      "name": "Normal ECG",
+      "group": "finding",
+      "kind": "diagnosis",
+      "description": "Cardiologist-labeled normal ECG.",
+      "trained": true,
+      "calibration": {
+        "a": 1.2825,
+        "b": -0.2787
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.932,
+          "auroc_lo": 0.893,
+          "auroc_hi": 0.972,
+          "auprc": 0.404,
+          "n": 2078,
+          "n_pos": 228
+        },
+        "photo": {
+          "auroc": 0.893,
+          "auroc_lo": 0.853,
+          "auroc_hi": 0.933,
+          "auprc": 0.385,
+          "n": 2078,
+          "n_pos": 228
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.109,
+          "sensitivity": 0.9,
+          "specificity": 0.744
+        },
+        "spec90": {
+          "threshold": 0.408,
+          "sensitivity": 0.637,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl"
+      ]
+    },
+    {
+      "key": "aux_male",
+      "name": "Male sex",
+      "group": "aux",
+      "kind": "diagnosis",
+      "description": "Recorded sex is male.",
+      "trained": true,
+      "calibration": {
+        "a": 1.2873,
+        "b": -0.0998
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.836,
+          "auroc_lo": 0.819,
+          "auroc_hi": 0.852,
+          "auprc": 0.411,
+          "n": 7558,
+          "n_pos": 1291
+        },
+        "photo": {
+          "auroc": 0.788,
+          "auroc_lo": 0.771,
+          "auroc_hi": 0.805,
+          "auprc": 0.36,
+          "n": 7558,
+          "n_pos": 1291
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.198,
+          "sensitivity": 0.9,
+          "specificity": 0.576
+        },
+        "spec90": {
+          "threshold": 0.54,
+          "sensitivity": 0.725,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl",
+        "chongqing",
+        "echonext"
+      ]
+    },
+    {
+      "key": "aux_age_gt40",
+      "name": "Age over 40",
+      "group": "aux",
+      "kind": "diagnosis",
+      "description": "Age above 40 years.",
+      "trained": true,
+      "calibration": {
+        "a": 0.9905,
+        "b": -0.2948
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.783,
+          "auroc_lo": 0.765,
+          "auroc_hi": 0.801,
+          "auprc": 0.378,
+          "n": 6702,
+          "n_pos": 1113
+        },
+        "photo": {
+          "auroc": 0.734,
+          "auroc_lo": 0.716,
+          "auroc_hi": 0.752,
+          "auprc": 0.327,
+          "n": 6702,
+          "n_pos": 1113
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.162,
+          "sensitivity": 0.9,
+          "specificity": 0.523
+        },
+        "spec90": {
+          "threshold": 0.461,
+          "sensitivity": 0.817,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl",
+        "chongqing",
+        "echonext"
+      ]
+    },
+    {
+      "key": "aux_age_gt60",
+      "name": "Age over 60",
+      "group": "aux",
+      "kind": "diagnosis",
+      "description": "Age above 60 years.",
+      "trained": true,
+      "calibration": {
+        "a": 0.8084,
+        "b": -0.3572
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.933,
+          "auroc_lo": 0.906,
+          "auroc_hi": 0.96,
+          "auprc": 0.466,
+          "n": 4791,
+          "n_pos": 483
+        },
+        "photo": {
+          "auroc": 0.891,
+          "auroc_lo": 0.863,
+          "auroc_hi": 0.918,
+          "auprc": 0.433,
+          "n": 4791,
+          "n_pos": 483
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.104,
+          "sensitivity": 0.9,
+          "specificity": 0.459
+        },
+        "spec90": {
+          "threshold": 0.54,
+          "sensitivity": 0.656,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl",
+        "chongqing",
+        "echonext"
+      ]
+    },
+    {
+      "key": "aux_age_gt75",
+      "name": "Age over 75",
+      "group": "aux",
+      "kind": "diagnosis",
+      "description": "Age above 75 years.",
+      "trained": true,
+      "calibration": {
+        "a": 0.9859,
+        "b": -0.2183
+      },
+      "metrics": {
+        "clean": {
+          "auroc": 0.82,
+          "auroc_lo": 0.795,
+          "auroc_hi": 0.845,
+          "auprc": 0.341,
+          "n": 8992,
+          "n_pos": 580
+        },
+        "photo": {
+          "auroc": 0.795,
+          "auroc_lo": 0.77,
+          "auroc_hi": 0.819,
+          "auprc": 0.341,
+          "n": 8992,
+          "n_pos": 580
+        }
+      },
+      "thresholds": {
+        "sens90": {
+          "threshold": 0.141,
+          "sensitivity": 0.9,
+          "specificity": 0.706
+        },
+        "spec90": {
+          "threshold": 0.565,
+          "sensitivity": 0.711,
+          "specificity": 0.9
+        }
+      },
+      "train_sources": [
+        "ptbxl",
+        "chongqing",
+        "echonext"
+      ]
+    }
+  ],
+  "datasets": [
+    {
+      "key": "ptbxl",
+      "name": "PTB-XL v1.0.3",
+      "access": "open",
+      "license": "CC BY 4.0",
+      "url": "https://physionet.org/content/ptb-xl/1.0.3/",
+      "citation": "Wagner P, et al. PTB-XL, a large publicly available electrocardiography dataset. Sci Data. 2020;7:154.",
+      "note": "",
+      "n_train": 17400
+    },
+    {
+      "key": "chongqing",
+      "name": "Chongqing ACS 12-lead ECG dataset",
+      "access": "open",
+      "license": "CC0 1.0 (public domain dedication)",
+      "url": "https://doi.org/10.6084/m9.figshare.29925314",
+      "citation": "Du et al. A large-scale 12-lead electrocardiogram dataset for acute coronary syndrome prediction containing 19,955 ECGs. Sci Data. 2026.",
+      "note": "Single centre. Every patient was referred for coronary angiography. OMI means a culprit artery with TIMI flow 0 to 1 before PCI.",
+      "n_train": 14000
+    },
+    {
+      "key": "echonext",
+      "name": "EchoNext v1.1.1",
+      "access": "restricted_dua",
+      "license": "PhysioNet Restricted Health Data License 1.5.0 (research use only, signed data use agreement)",
+      "url": "https://physionet.org/content/echonext/1.1.1/",
+      "citation": "Poterucha TJ, et al. Detecting structural heart disease from electrocardiograms using AI. Nature. 2025.",
+      "note": "Models trained on this data inherit its research-only terms. Confirm before any public deployment.",
+      "n_train": 72000
+    }
+  ],
+  "notes": "Placeholder for interface development. The network has random weights and was never trained, so every number it produces is meaningless. All metrics, thresholds, and dataset sizes shown for this model are invented. A trained export replaces model.onnx and model_meta.json.",
+  "disclaimer": "Research and education use only. Not a medical device and not cleared by any regulator. Outputs are statistical estimates from an experimental model trained on public datasets and must not be used to diagnose, treat, or triage patients.",
+  "schema_version": 1,
+  "input_name": "image",
+  "output_name": "logits"
+}

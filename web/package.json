@@ -1,0 +1,16 @@
+{
+  "name": "ecgai-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Static web app for the ecgai ECG image model. No build step: the files in this folder are served as they are.",
+  "scripts": {
+    "vendor": "node scripts/vendor-ort.mjs",
+    "fixtures": "../.venv/bin/python tests/make_fixtures.py",
+    "test:preprocess": "node tests/preprocess_parity.mjs",
+    "test:e2e": "node tests/e2e.mjs"
+  },
+  "devDependencies": {
+    "onnxruntime-web": "1.31.1"
+  }
+}

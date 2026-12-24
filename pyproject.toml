@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ecgai"
+version = "0.1.0"
+description = "Image-input multi-task ECG risk model: data pipeline, renderer, training, export, and web app"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "pandas",
+  "scipy",
+  "scikit-learn",
+  "pillow",
+  "opencv-python-headless",
+  "wfdb",
+  "torch",
+  "torchvision",
+  "timm",
+  "onnx",
+  "onnxruntime",
+  "onnxscript",
+  "fastapi",
+  "uvicorn[standard]",
+  "python-multipart",
+  "pyyaml",
+  "tqdm",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx", "matplotlib"]
+
+[tool.setuptools.packages.find]
+include = ["ecgai*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

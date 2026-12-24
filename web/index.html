@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-state="loading">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Research preview: paste a 12-lead ECG image and get calibrated probability estimates from a multi-task model that runs in your browser.">
+  <title>ECG image model (research preview)</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#results-title">Skip to results</a>
+  <div class="page">
+    <header class="site-header">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 48 32" width="48" height="32" aria-hidden="true" focusable="false">
+          <polyline points="1,18 11,18 14,13 17,18 20,18 23,27 27,3 31,22 34,18 38,18 41,14 44,18 47,18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <div>
+          <h1>ECG image model <span class="badge">Research preview</span></h1>
+          <p class="tagline">Paste a 12-lead ECG image. The model estimates probabilities for clinical targets and ECG findings.</p>
+        </div>
+      </div>
+      <p class="status" id="status" role="status" aria-live="polite"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Starting</span></p>
+    </header>
+
+    <aside class="notice notice-warning" aria-label="Disclaimer">
+      <svg class="notice-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M12 3 2 20h20L12 3Zm0 6v5m0 3v.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <p id="disclaimer">Research and education use only. Not a medical device and not cleared by any regulator. Outputs are statistical estimates from an experimental model trained on public datasets and must not be used to diagnose, treat, or triage patients.</p>
+    </aside>
+
+    <aside class="notice notice-danger" id="placeholder-notice" aria-label="Placeholder model" hidden>
+      <svg class="notice-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v6m0 3v.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <p><strong>Placeholder model.</strong> This build ships an untrained network with random weights. Every number below is meaningless and exists only to test the interface.</p>
+    </aside>
+
+    <main>
+      <section class="panel input-panel" aria-labelledby="input-title">
+        <h2 id="input-title">ECG image</h2>
+        <div class="dropzone" id="dropzone">
+          <p class="dropzone-lead pointer-only"><strong>Paste</strong> an image (<kbd>Ctrl</kbd> + <kbd>V</kbd> or <kbd>Cmd</kbd> + <kbd>V</kbd>), <strong>drop</strong> a file here, or use a button.</p>
+          <p class="dropzone-lead touch-only">Choose an ECG image, take a photo of a printout, or paste a copied image.</p>
+          <div class="actions">
+            <button type="button" class="btn btn-primary" id="choose-button">Choose image</button>
+            <button type="button" class="btn touch-only" id="camera-button">Take photo</button>
+            <button type="button" class="btn" id="paste-button" hidden>Paste from clipboard</button>
+          </div>
+          <p class="hint">PNG, JPEG, WebP, GIF, or BMP, up to 15 MB. A complete, upright 12-lead printout, screenshot, or PDF export works best.</p>
+          <input type="file" id="file-input" class="visually-hidden" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" tabindex="-1" aria-hidden="true">
+          <input type="file" id="camera-input" class="visually-hidden" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
+        </div>
+
+        <p class="privacy" id="privacy-note">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M7 11V8a5 5 0 0 1 10 0v3m-11 0h12v9H6v-9Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+          <span id="privacy-text">Privacy: your image is processed on this device, inside your browser. It is not uploaded and it is not stored.</span>
+        </p>
+
+        <div class="alert" id="error" role="alert" hidden></div>
+
+        <div class="previews" id="previews" hidden>
+          <figure>
+            <img id="preview-original" alt="The ECG image you provided">
+            <figcaption><strong>Your image</strong> <span id="original-info"></span></figcaption>
+          </figure>
+          <figure>
+            <canvas id="preview-model" width="448" height="320" role="img" aria-label="The grayscale image the model received"></canvas>
+            <figcaption><strong>What the model sees</strong> <span id="model-info"></span></figcaption>
+          </figure>
+          <p class="hint previews-hint">Check the right-hand picture: the whole ECG should be visible, upright, and legible. If it is not, crop or retake the image.</p>
+        </div>
+      </section>
+
+      <section class="panel results-panel" id="results-panel" aria-labelledby="results-title">
+        <div class="results-head">
+          <h2 id="results-title" tabindex="-1">Results</h2>
+          <p class="run-info" id="run-info"></p>
+        </div>
+        <p class="notice notice-warning inline-notice" id="input-warning" role="alert" hidden>The image the model received looks blank or nearly uniform. Check the preview on the left: the estimates below are not meaningful for such an input.</p>
+        <p class="hint" id="results-hint">Add an image to see estimates. The rows below list what this model can estimate; open a row for its definition and validation data.</p>
+
+        <h3 id="target-title">Clinical targets</h3>
+        <ul class="rows" id="rows-target" aria-labelledby="target-title"></ul>
+
+        <h3 id="finding-title">ECG findings</h3>
+        <ul class="rows" id="rows-finding" aria-labelledby="finding-title"></ul>
+
+        <div class="unavailable" id="unavailable-block" hidden>
+          <h3 id="unavailable-title">Not available in this model</h3>
+          <p class="hint">These were not trained in this model, usually because no open dataset carries the label. They are not predicted at all: a missing row is not a negative result.</p>
+          <ul class="unavailable-list" id="rows-unavailable" aria-labelledby="unavailable-title"></ul>
+        </div>
+      </section>
+    </main>
+
+    <section class="panel" aria-labelledby="explain-title">
+      <h2 id="explain-title">How to read these numbers</h2>
+      <ul class="explain">
+        <li><strong>Calibrated to the training cohorts.</strong> Each percentage is the model's probability for that label, calibrated on the validation split of the training datasets. Those are hospital and angiography-referred cohorts, where disease is far more common than in screening or primary care. In a low-prevalence setting the same ECG warrants a lower probability than the one shown, so these numbers overstate risk there.</li>
+        <li><strong>Bands are descriptive.</strong> High means the probability is at or above the threshold that gave 90% specificity on validation data. Intermediate means it is at or above the threshold that gave 90% sensitivity. Low means it is below both. Bands are not clinical risk categories.</li>
+        <li><strong>Neither value settles a diagnosis.</strong> A low probability does not rule a condition out, and a high probability does not confirm it.</li>
+        <li><strong>Missing targets are not negatives.</strong> Anything listed under "Not available in this model" is not predicted at all.</li>
+        <li><strong>The model reads pixels.</strong> Cropped, rotated, blurred, or partial images, and layouts unlike a standard 12-lead printout, degrade the estimates. Use the "What the model sees" preview to check the input.</li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="about-title">
+      <h2 id="about-title">About this model</h2>
+      <dl class="facts" id="about-facts"></dl>
+      <p class="notes" id="about-notes" hidden></p>
+      <h3 id="datasets-title" hidden>Training datasets</h3>
+      <ul class="datasets" id="about-datasets" aria-labelledby="datasets-title"></ul>
+    </section>
+
+    <footer class="site-footer">
+      <p>Research and education use only. Not a medical device.</p>
+      <p>Inference runs with <a href="vendor/ort/LICENSE.txt">ONNX Runtime Web</a> (MIT license). This page loads no third-party resources.</p>
+    </footer>
+  </div>
+  <p class="visually-hidden" id="announcer" aria-live="polite"></p>
+  <div class="drop-overlay" id="drop-overlay" aria-hidden="true"><p>Drop the ECG image to analyze it</p></div>
+  <noscript><p class="noscript">This page needs JavaScript to run the model in your browser.</p></noscript>
+</body>
+</html>

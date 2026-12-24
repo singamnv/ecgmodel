@@ -1,0 +1,61 @@
+# Image model for a single GPU: ConvNeXt-Nano on 512 x 704 gray images, the same code path as the
+# CPU baseline (configs/image_baseline_cpu.yaml documents every key in detail).
+#
+# Run:  .venv/bin/python -m ecgai.train.train_image --config configs/image_gpu.yaml
+# Not yet run on a GPU: this config was written on a CPU-only machine. Start with
+#       --set max_steps=200 limit_val=512 out_dir=runs/image_gpu_smoke
+# and check images per second (the render workers are usually the limit) before the full run.
+
+name: image_gpu
+out_dir: null             # null means runs/<name>
+
+# Signal stores (see ecgai/core.py). Remove the ones that are not on the machine.
+stores:
+  - data/processed/ptbxl
+  - data/processed/chongqing
+  - data/processed/mimic_iv_ecg
+  # - data/processed/echonext   # needs a signed PhysioNet data use agreement, see README
+
+# ---- model -----------------------------------------------------------------------------------
+backbone: convnext_nano   # 15 M parameters; convnext_tiny (28 M) is the next step up
+pretrained: true          # timm downloads the ImageNet weights from the Hugging Face hub
+pretrained_file: null     # or a local file from scripts/fetch_pretrained.py (then pretrained is implied)
+height: 512               # a full 3x4 page gets about 2.5 px per mm of paper at this size,
+width: 704                #   against 1.6 px per mm at 320 x 448
+drop_rate: 0.2
+drop_path_rate: 0.1
+
+# ---- schedule: 30 x 60000 = 1.8 million rendered images in 28,110 steps ------------------------
+epochs: 30
+samples_per_epoch: 60000
+batch_size: 64
+lr: 4.0e-4                # peak AdamW learning rate: linear warmup, then cosine decay to zero
+weight_decay: 0.05
+warmup_steps: 1000
+ema_decay: 0.9995
+grad_clip: 1.0
+max_steps: null
+
+# ---- distillation from the 1D signal teacher ---------------------------------------------------
+teacher_logits: null      # for example runs/signal_teacher/teacher_logits.npz (must cover the same stores)
+kd_weight: 1.0
+kd_temperature: 1.0
+
+# ---- data ------------------------------------------------------------------------------------
+train_profile: train
+val_profile: clean
+limit_val: 4000           # per-epoch validation on a fixed random subset; evaluate and export use everything
+min_pos: 20
+dataset_weights: null     # equal share of the draws per dataset; for example {mimic_iv_ecg: 2.0} doubles one
+pos_boost: 0.5
+pos_cap: 10.0
+seed: 0
+
+# ---- hardware and logging --------------------------------------------------------------------
+device: auto              # CUDA with float16 mixed precision when available
+torch_threads: 4
+num_workers: 12           # render processes; set to the number of CPU cores minus 2. One worker
+                          #   delivers roughly 55 images per second, so 12 feed about 600 per second.
+eval_batch_size: 128
+log_every: 50
+save_every: 500
