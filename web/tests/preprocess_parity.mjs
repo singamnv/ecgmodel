@@ -12,9 +12,13 @@
  * the contract ignores), the BMP header reader, user rotation, the blank rule, the band rule
  * (also with malformed thresholds), sigmoid, metadata validation, and the result object.
  * The unit tests of web/format.js (tests/unit.mjs) run at the end.
+ *
+ * The metadata used here is the placeholder of scripts/make_dummy_model.py, written into a
+ * temporary directory for this run. web/model/ is never read, so the result does not depend
+ * on the model that is shipped there.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,9 +77,13 @@ const fail = (msg) => {
 };
 
 try {
+  // The placeholder model, written for this run. Python and JavaScript both read this copy.
+  const modelDir = join(dir, "model");
+  const dummy = spawnSync(python, [join(root, "scripts", "make_dummy_model.py"), "--out", modelDir], { cwd: root, encoding: "utf8" });
+  if (dummy.status !== 0) throw new Error(`make_dummy_model.py failed:\n${dummy.stderr}`);
   const gen = spawnSync(
     python,
-    [join(here, "reference.py"), "cases", "--out", dir, "--seed", arg("seed", "0"), "--count", arg("count", "120")],
+    [join(here, "reference.py"), "cases", "--out", dir, "--model-dir", modelDir, "--seed", arg("seed", "0"), "--count", arg("count", "120")],
     { cwd: root, encoding: "utf8" },
   );
   if (gen.status !== 0) throw new Error(`reference.py failed:\n${gen.stderr}`);
@@ -296,10 +304,10 @@ try {
       `, allowed ${(4 * Number.EPSILON).toExponential(2)}`,
   );
 
-  // 5. predict_response against ecgai.meta for the shipped metadata.
-  const metaPath = join(root, "web", "model", "model_meta.json");
-  if (existsSync(metaPath) && cases.responses.length) {
-    const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+  // 5. predict_response against ecgai.meta for the placeholder metadata.
+  if (!cases.responses.length) fail("reference.py wrote no predict_response cases");
+  {
+    const meta = JSON.parse(readFileSync(join(modelDir, "model_meta.json"), "utf8"));
     let maxProbDiff = 0;
     for (const r of cases.responses) {
       const got = predictResponse(meta, r.logits, r.blank);
@@ -356,7 +364,7 @@ try {
         }
       }
     }
-    if (!cases.validation.length || !cases.validation[0].ok || cases.validation[0].path.length) fail("validateMeta: the shipped metadata must be accepted");
+    if (!cases.validation.length || !cases.validation[0].ok || cases.validation[0].path.length) fail("validateMeta: the unchanged metadata must be accepted");
     if (pythonOnly !== 1) fail(`expected exactly one check that only Python has, the cases list ${pythonOnly}`);
     for (const bad of [null, undefined, 5, "meta", [], [meta]]) {
       let threw = false;
@@ -380,8 +388,6 @@ try {
       `validateMeta: ${cases.validation.length} changed files, ${accepted - pythonOnly} accepted and ${cases.validation.length - accepted} rejected, as in Python; ` +
         `${pythonOnly} accepted here and rejected by Python (task key not in the registry, a check only Python has)`,
     );
-  } else {
-    console.log("predictResponse and validateMeta: skipped (web/model/model_meta.json not found; run scripts/make_dummy_model.py)");
   }
 
   // 7. Formatting and band texts (tests/unit.mjs).

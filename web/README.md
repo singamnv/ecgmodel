@@ -11,6 +11,7 @@ requests: every file the page needs is in this folder.
 | `format.js` | How numbers and band texts are printed (no page access, tested in `tests/unit.mjs`) |
 | `startup-check.js` | Shows a message if the app has not started: 3 seconds after the page loaded, or after 30 seconds when a script download hangs. Its tag must stay in front of `app.js` in `index.html` |
 | `model/model.onnx`, `model/model_meta.json` | The exported model (contract: `ecgai/meta.py`) |
+| `samples/` | Four sample ECG pages and `samples.json`, for the row "Try a sample ECG" (see below) |
 | `vendor/ort/` | onnxruntime-web runtime files (WebAssembly backend only), see `manifest.json` there |
 
 ## Run
@@ -106,6 +107,46 @@ Limits to know:
 - The counts in the band texts are images, not patients: the export counts a clean and a
   photographed picture of each ECG.
 
+## Sample ECGs
+
+Under the upload box the page shows the row "Try a sample ECG" with one button per sample.
+A click downloads that picture from this site and hands it to the same code as a pasted
+image, so everything after that is the same: preview, Rotate, input check, results. It works
+in both modes (in server mode the picture is then sent to `/api/predict` like any other) and
+on a plain static host. The page asks for `samples/samples.json` when it loads; when the file
+is missing or cannot be used, the row is not shown and nothing else changes.
+
+```
+.venv/bin/python scripts/make_web_samples.py     # writes web/samples/ again (needs data/processed/ptbxl)
+```
+
+| File | Label from PTB-XL | Page |
+| --- | --- | --- |
+| `normal.png` | Normal ECG (ECG 473) | clean page |
+| `afib.png` | Atrial fibrillation (ECG 8215) | clean page |
+| `lbbb.jpg` | Left bundle branch block (ECG 10130) | simulated photo |
+| `old_mi.jpg` | Old anteroseptal myocardial infarction (ECG 4576) | simulated photo |
+
+- All four are ECGs of the PTB-XL test split, so the model did not see them in training.
+  Each has one finding only in the labels, and was picked by its label and by how readable
+  the page is, not by what a model says about it. The script checks the split and the labels
+  against the signal store and stops when they do not fit.
+- The captions say "(cardiologist label)": the label is what the PTB-XL cardiologists wrote,
+  not the model's answer. The model can disagree with it, and the page shows what the model
+  says.
+- The photo style of `ecgai.render` can print made-up header text (measurements, statements)
+  that has nothing to do with the ECG. The two photo samples use seeds whose page carries no
+  such text, and the script stops if a change in the renderer gives those seeds another
+  style. Look at the pictures again after every change of `ecgai/render`.
+- License: PTB-XL is published under CC BY 4.0. The page prints "Sample pages are drawn from
+  PTB-XL recordings (Wagner et al., Sci Data 2020, CC BY 4.0)." under the buttons, and
+  `samples.json` carries the full citation, the license, the link to the dataset, and a note
+  on what was changed. Keep both when the samples change. Do not add pages drawn from
+  MIMIC-IV-ECG or from the Chongqing dataset. The project ships pages from PTB-XL only.
+- `samples.json` lists, per sample, `file` (a plain file name in this folder), `label` (the
+  button text), `caption`, and `style` ("clean page" or "simulated photo"). The Docker image
+  copies the folder (`COPY web/samples/ web/samples/`).
+
 ## Model files
 
 The export must write a single-file `model.onnx`: weights inside the file, no external data
@@ -168,7 +209,54 @@ node web/tests/preprocess_parity.mjs    # preprocess.js, meta.js, format.js agai
 node web/tests/e2e.mjs                  # Chromium against a live ecgai.serve, all input paths
 node web/tests/e2e.mjs --screenshots DIR
 node web/tests/unit.mjs                 # format.js and the band rule alone (also run by preprocess_parity.mjs)
+.venv/bin/python scripts/check_web_model.py     # the model in web/model/: Python, server and browser must agree
 ```
+
+These tests do not use `web/model/`. `preprocess_parity.mjs` and `e2e.mjs` write the
+placeholder model (`scripts/make_dummy_model.py`) into a temporary folder on every run. The
+server of `e2e.mjs` is started with `--model-dir` on that folder, and its static host serves
+a temporary folder that links the app files and that model. So the tests give the same
+result whatever model is in `web/model/`, also a real one. `web/tests/reference.py` takes
+`--model-dir` and writes its own placeholder without it. One Python test reads `web/model/`
+on purpose (`test_shipped_web_model_is_loadable_if_present` in `tests/test_serve.py`): it
+only requires that the model there loads and answers.
+
+The real model is checked by `scripts/check_web_model.py` (with `web/tests/real_model.mjs`
+for the browser part). Run it after every export, on the folder that goes online:
+
+```
+.venv/bin/python scripts/check_web_model.py EXPORT_DIR                                             # the folder that ecgai.train.export wrote
+.venv/bin/python scripts/check_web_model.py --export-report EXPORT_DIR/export_report.json          # web/model after the copy
+.venv/bin/python scripts/check_web_model.py MODEL_DIR --keep DIR                                    # keep the pictures and results.json
+```
+
+First it checks that `model.onnx` and `model_meta.json` are the two files of one export, by
+their SHA-256 in `export_report.json` (the one next to the model, or the one named with
+`--export-report`). This matters because all three paths below read the same two files: with
+the metadata of another model they would still agree with each other, and the page would
+show one model's outputs with another model's calibration and cuts. Without a report the
+check says that the pairing was not checked. The placeholder model is refused unless
+`--allow-placeholder` is given.
+
+Then it draws about 50 fixed pictures (12 PTB-XL test ECGs as a clean page, a simulated photo and
+a varied page, and 17 pictures that are not a 12-lead ECG page), adds the four sample ECGs
+of the page, and sends each one through
+Python (`ecgai.preprocess`, onnxruntime, `ecgai.meta`), through `/api/predict` of a server it
+starts with that model, and through the page in Chromium in browser mode. It requires the
+same input verdict on all three, the same probability for every trained head within 0.001
+(also the hidden ones), and that the page shows what the verdict says. It then reports, as
+information only, how many ECG pages pass the input check and how many other pictures are
+turned away, next to the rates in `model_meta.json`, and a small table: for every head on
+the page, the mean probability on the ECGs labeled positive and on those labeled negative.
+With so few pictures these numbers only show whether the model behaves sensibly in the app.
+Last, it prints what the model says about each sample ECG of the page, with a warning when
+the input check turns a sample away (a user who clicks that sample would see no estimates).
+Read these lines before the samples go online, so that you know what a user sees after a
+click. The samples were picked by their labels, not by a model's answers, so the model can
+disagree with a caption.
+Exit code 0: the three paths agree. 1: they do not, or the model does not load. 2: the check
+could not run (no PTB-XL signal store, no Node, no Playwright). It takes about a minute and
+needs no knowledge of the model beyond `model_meta.json`.
 
 `preprocess_parity.mjs` requires identical results between JavaScript and Python for the
 letterbox (cv2 area and bilinear resize), the normalization, the transparency composite,
@@ -187,7 +275,10 @@ contrast, not an ECG, a failed run after a good one, a refused 16-bit BMP, rotat
 server that decodes differently, a model that returns a value that is not a number, files
 that fail to load at startup, and a script download that never ends. That last case has to
 wait for the 30 second limit of the startup check, so the whole run takes a little over
-half a minute.
+half a minute. For the sample ECGs it clicks every sample button and requires the same model
+input and the same shown result as for the same file dropped or chosen by hand (browser
+mode, server mode, and the static host), and it checks that the row is not shown when
+`samples.json` is missing or unusable.
 
 ## Updating onnxruntime-web
 

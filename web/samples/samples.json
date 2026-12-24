@@ -1,0 +1,58 @@
+{
+  "attribution": "Sample pages are drawn from PTB-XL recordings (Wagner et al., Sci Data 2020, CC BY 4.0).",
+  "source": {
+    "dataset": "PTB-XL v1.0.3",
+    "citation": "Wagner P, et al. PTB-XL, a large publicly available electrocardiography dataset. Sci Data. 2020;7:154.",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://physionet.org/content/ptb-xl/1.0.3/",
+    "split": "test (fold 10)",
+    "changes": "The recordings were drawn as ECG pages with ecgai.render. Pages listed as simulated photo also got generated photo effects. Captions give the cardiologist's label from PTB-XL."
+  },
+  "samples": [
+    {
+      "file": "normal.png",
+      "label": "Normal ECG",
+      "caption": "Normal ECG (cardiologist label)",
+      "style": "clean page",
+      "label_key": "normal_ecg",
+      "ecg_id": 473,
+      "width": 1404,
+      "height": 988,
+      "bytes": 146008
+    },
+    {
+      "file": "afib.png",
+      "label": "Atrial fibrillation",
+      "caption": "Atrial fibrillation (cardiologist label)",
+      "style": "clean page",
+      "label_key": "afib_flutter",
+      "ecg_id": 8215,
+      "width": 1404,
+      "height": 988,
+      "bytes": 154768
+    },
+    {
+      "file": "lbbb.jpg",
+      "label": "Left bundle branch block",
+      "caption": "Left bundle branch block (cardiologist label)",
+      "style": "simulated photo",
+      "label_key": "lbbb",
+      "ecg_id": 10130,
+      "width": 1400,
+      "height": 755,
+      "bytes": 87005
+    },
+    {
+      "file": "old_mi.jpg",
+      "label": "Old myocardial infarction",
+      "caption": "Old anteroseptal myocardial infarction (cardiologist label)",
+      "style": "simulated photo",
+      "label_key": "mi_any",
+      "ecg_id": 4576,
+      "width": 1400,
+      "height": 780,
+      "bytes": 134871
+    }
+  ]
+}

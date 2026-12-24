@@ -411,6 +411,36 @@ kbd {
   }
 }
 
+/* Sample ECGs: a short row of buttons under the upload box. */
+.samples {
+  margin-top: 12px;
+  text-align: center;
+}
+
+.samples-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.samples .actions {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.samples .btn-small {
+  margin-top: 0;
+}
+
+.samples-current {
+  margin-top: 8px;
+  color: var(--text);
+}
+
+.samples-credit {
+  margin-top: 8px;
+  font-size: 0.8125rem;
+}
+
 .privacy {
   display: flex;
   align-items: flex-start;

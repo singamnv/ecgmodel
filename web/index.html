@@ -55,6 +55,14 @@
           <input type="file" id="camera-input" class="visually-hidden" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
         </div>
 
+        <!-- Shown by app.js when samples/samples.json is there (scripts/make_web_samples.py writes it). -->
+        <div class="samples" id="samples" hidden>
+          <p class="samples-title" id="samples-title">Try a sample ECG</p>
+          <div class="actions" id="samples-buttons" role="group" aria-labelledby="samples-title"></div>
+          <p class="hint samples-current" id="samples-current" hidden></p>
+          <p class="hint samples-credit" id="samples-credit">Sample pages are drawn from PTB-XL recordings (Wagner et al., Sci Data 2020, CC BY 4.0).</p>
+        </div>
+
         <p class="privacy" id="privacy-note">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M7 11V8a5 5 0 0 1 10 0v3m-11 0h12v9H6v-9Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
           <span id="privacy-text">Privacy: your image is processed on this device, inside your browser. It is not uploaded and it is not stored.</span>

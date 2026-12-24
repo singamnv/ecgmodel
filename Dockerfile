@@ -38,6 +38,10 @@ COPY ecgai/serve/ ecgai/serve/
 COPY web/index.html web/styles.css web/favicon.svg web/app.js web/format.js web/meta.js web/preprocess.js web/startup-check.js web/
 COPY web/vendor/ web/vendor/
 COPY web/model/ web/model/
+# The sample ECGs behind "Try a sample ECG" (pages drawn from PTB-XL, CC BY 4.0; written by
+# scripts/make_web_samples.py). To build an image without samples, remove the next line: the
+# page then does not show the row and works as before.
+COPY web/samples/ web/samples/
 
 RUN useradd --system --uid 10001 --no-create-home ecgai
 USER ecgai

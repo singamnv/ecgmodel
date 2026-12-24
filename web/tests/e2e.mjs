@@ -3,8 +3,9 @@
  *
  *   node web/tests/e2e.mjs [--screenshots DIR] [--headed]
  *
- * Starts `python -m ecgai.serve` on a free port, opens the page in Chromium (Playwright), and
- * for every test image in web/tests/fixtures/ checks that
+ * Writes the placeholder model (scripts/make_dummy_model.py) into a temporary directory, starts
+ * `python -m ecgai.serve --model-dir <that directory>` on a free port, opens the page in
+ * Chromium (Playwright), and for every test image in web/tests/fixtures/ checks that
  *   (a) the file chooser input works,
  *   (b) a synthetic paste event carrying the image file works,
  *   (c) the tensor the browser builds matches the server's (checksum, mean, hash, and a
@@ -25,9 +26,19 @@
  *   - a model that returns a non-finite value, a missing runtime file, a script that fails
  *     to load, and a script download that never ends (the startup check),
  *   - missing metric values ("n/a") and a percentage next to a cut that rounds to the same number,
+ *   - the sample ECGs (web/samples/): a click on a sample button gives the same result state
+ *     as dropping that file, in browser mode, in server mode and on a static host, and the row
+ *     is not shown when samples.json is missing or unusable,
  *   - drag and drop, a rejected non-image file, that the page makes no request to another
  *     origin and (in the default mode) never uploads the image, and that the app works from a
  *     plain static file server (single thread, no cross-origin isolation).
+ *
+ * The page states checked here were written for the placeholder model (its input check is a
+ * brightness rule, and the test pictures are not ECG pages). So this test never uses the model
+ * in web/model/: the server gets the temporary placeholder, and the static file server serves
+ * a temporary folder that links the app files and holds the same placeholder as model/. The
+ * result is the same whatever web/model/ holds. A real model is checked with
+ * scripts/check_web_model.py instead.
  *
  * Exits non-zero on any failure and prints the measured differences and timings.
  *
@@ -35,7 +46,7 @@
  * because Node resolves global packages (NODE_PATH) for require() but not for import.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -47,8 +58,15 @@ import { BMP16_ERROR } from "../preprocess.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
+const webDir = resolve(here, "..");
 const python = process.env.ECGAI_PYTHON || join(root, ".venv", "bin", "python");
 const fixturesDir = join(here, "fixtures");
+// model_name of the placeholder (scripts/make_dummy_model.py MODEL_NAME). The server and every
+// page of this test must report it: that is the proof that web/model/ was not used.
+const PLACEHOLDER_MODEL = "dummy-untrained";
+// Entries of the web folder that are not part of the served app (ecgai/serve/app.py
+// _UNSERVED_TOP_LEVEL), and the model folder, which the test replaces with the placeholder.
+const NOT_LINKED = new Set(["model", "tests", "scripts", "node_modules", "package.json", "package-lock.json", "README.md"]);
 
 // Lossless containers must reproduce the Python tensor bit for bit. Lossy ones depend on the
 // decoder: PIL and Chromium both use libjpeg-turbo and libwebp, but versions and options can
@@ -95,6 +113,9 @@ const ROTATED = ["wide.png", "photo.jpg"];
 const BAND_LABEL = { low: "Low", intermediate: "Intermediate", high: "High" };
 // Same wording as ecgai/serve/app.py NON_FINITE_ERROR.
 const NON_FINITE_ERROR = "The model returned a non-finite output for this image.";
+// The small print under the sample buttons (index.html, and "attribution" in samples.json).
+const SAMPLES_CREDIT = "Sample pages are drawn from PTB-XL recordings (Wagner et al., Sci Data 2020, CC BY 4.0).";
+const SAMPLE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" };
 
 // Tolerances for lossy formats, on the gray model input (0..255 levels) and on the mean of the
 // normalized tensor. Decoders may round the inverse DCT and the chroma upsampling differently
@@ -328,6 +349,35 @@ async function sendTransferEvent(page, kind, name, bytes, type) {
   return nextResult(page, previous);
 }
 
+/** The row "Try a sample ECG" as the page shows it. */
+function samplesRow(page) {
+  return page.evaluate(() => {
+    const row = document.getElementById("samples");
+    const current = document.getElementById("samples-current");
+    return {
+      visible: !row.hidden && row.getClientRects().length > 0,
+      title: document.getElementById("samples-title").textContent,
+      buttons: [...document.querySelectorAll("#samples-buttons button")].map((b) => ({ file: b.dataset.sample, text: b.textContent, title: b.title })),
+      credit: document.getElementById("samples-credit").textContent,
+      current: current.hidden ? "" : current.textContent,
+    };
+  });
+}
+
+/** Click the button of a sample and wait for the new result. */
+async function clickSample(page, file) {
+  const previous = await currentRun(page);
+  await page.click(`#samples-buttons button[data-sample="${file}"]`);
+  return nextResult(page, previous);
+}
+
+/** Everything the page shows for a result, as one text: the state around the rows and the rows. The timing line is left out. */
+async function shownResult(page) {
+  const { runInfo, ...state } = await panelState(page);
+  const rows = (await renderedRows(page)).rows.map((r) => [r.key, r.percent, r.band, r.note, r.barWidth]);
+  return JSON.stringify({ state, rows });
+}
+
 /** Run decodeImage from preprocess.js in the page and return the size and SHA-256 of the gray image. */
 function decodeInPage(page, bytes, type) {
   return page.evaluate(
@@ -426,25 +476,48 @@ function probabilityDiff(a, b) {
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
-async function main() {
-  for (const required of ["model.onnx", "model_meta.json"]) {
-    if (!existsSync(join(root, "web", "model", required))) {
-      throw new Error(`web/model/${required} is missing. Run: .venv/bin/python scripts/make_dummy_model.py`);
+/**
+ * A folder for a plain static file server: every file of the app (links to the entries of
+ * `web`, or copies where links are not allowed), and `modelDir` as its model/ folder. The
+ * model folder of `web` itself is left out, so its content cannot reach the test.
+ */
+function buildStaticDir(target, web, modelDir) {
+  mkdirSync(target, { recursive: true });
+  const link = (from, to) => {
+    try {
+      symlinkSync(from, to, statSync(from).isDirectory() ? "dir" : "file");
+    } catch {
+      cpSync(from, to, { recursive: true });
     }
+  };
+  for (const name of readdirSync(web)) {
+    if (NOT_LINKED.has(name) || name.startsWith(".")) continue;
+    link(join(web, name), join(target, name));
   }
+  link(modelDir, join(target, "model"));
+  return target;
+}
+
+async function main() {
   if (!ALL_FIXTURE_FILES.every((f) => existsSync(join(fixturesDir, f)))) {
     console.log("generating fixtures");
     const gen = spawnSync(python, [join(here, "make_fixtures.py")], { cwd: root, encoding: "utf8" });
     if (gen.status !== 0) throw new Error(`make_fixtures.py failed:\n${gen.stderr}`);
   }
-  const meta = JSON.parse(readFileSync(join(root, "web", "model", "model_meta.json"), "utf8"));
-  const pixels = meta.preprocess.height * meta.preprocess.width;
 
   const work = mkdtempSync(join(tmpdir(), "ecgai-e2e-"));
   let server = null;
   let staticServer = null;
   let browser = null;
   try {
+    // The placeholder model, written for this run. Everything below uses this copy.
+    const modelDir = join(work, "model");
+    const dummy = spawnSync(python, [join(root, "scripts", "make_dummy_model.py"), "--out", modelDir], { cwd: root, encoding: "utf8" });
+    if (dummy.status !== 0) throw new Error(`make_dummy_model.py failed:\n${dummy.stderr}`);
+    const meta = JSON.parse(readFileSync(join(modelDir, "model_meta.json"), "utf8"));
+    const pixels = meta.preprocess.height * meta.preprocess.width;
+    if (meta.model_name !== PLACEHOLDER_MODEL) throw new Error(`make_dummy_model.py wrote the model "${meta.model_name}", expected "${PLACEHOLDER_MODEL}"`);
+
     // Reference model inputs straight from ecgai.preprocess, independent of the server.
     const ref = spawnSync(
       python,
@@ -453,6 +526,8 @@ async function main() {
         "gray",
         "--out",
         work,
+        "--model-dir",
+        modelDir,
         ...ROTATED.flatMap((name) => ["--rotate", name]),
         ...[...FIXTURES.map((f) => f.file), ...INPUT_CHECK_FIXTURES, ...LOW_CONTRAST_FIXTURES].map((f) => join(fixturesDir, f)),
       ],
@@ -462,9 +537,14 @@ async function main() {
 
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
-    server = startProcess(python, ["-m", "ecgai.serve", "--host", "127.0.0.1", "--port", String(port)]);
+    server = startProcess(python, ["-m", "ecgai.serve", "--host", "127.0.0.1", "--port", String(port), "--model-dir", modelDir, "--web-dir", webDir]);
     await waitForHttp(`${base}/api/health`, server, "ecgai.serve");
-    console.log(`server: ${base} (model "${meta.model_name}", ${meta.tasks.length} tasks)`);
+    {
+      const health = await (await fetch(`${base}/api/health`)).json();
+      const served = await (await fetch(`${base}/model/model_meta.json`)).json();
+      check(health.model === PLACEHOLDER_MODEL && served.model_name === PLACEHOLDER_MODEL, `the server does not use the placeholder model: /api/health says "${health.model}", /model/model_meta.json says "${served.model_name}"`);
+    }
+    console.log(`server: ${base} (model "${meta.model_name}" from a temporary directory, ${meta.tasks.length} tasks)`);
 
     const chromium = await loadChromium();
     browser = await chromium.launch({ headless: !headed });
@@ -920,7 +1000,7 @@ async function main() {
     // same words as the server (tests/test_serve.py checks the server side), and nothing is shown.
     {
       const nanModel = join(work, "nan_model.onnx");
-      const made = spawnSync(python, [join(here, "reference.py"), "nan-model", "--out", nanModel], { cwd: root, encoding: "utf8" });
+      const made = spawnSync(python, [join(here, "reference.py"), "nan-model", "--out", nanModel, "--model-dir", modelDir], { cwd: root, encoding: "utf8" });
       if (made.status !== 0) throw new Error(`reference.py nan-model failed:\n${made.stderr}`);
       const nanPage = await openApp(context, `${base}/`, (pg) =>
         pg.route("**/model/model.onnx", (route) => route.fulfill({ body: readFileSync(nanModel), contentType: "application/octet-stream" })),
@@ -1012,6 +1092,75 @@ async function main() {
       }
     }
 
+    // Sample ECGs: the row under the upload box, with one button per entry of samples.json. A
+    // click must lead to exactly the state that dropping the same file gives: the same model
+    // input, the same numbers, the same note. With the placeholder model the bright clean
+    // pages pass its brightness rule and a photo on a dark desk can be turned away; both kinds
+    // of state are compared.
+    {
+      const samplesDir = join(webDir, "samples");
+      const index = JSON.parse(readFileSync(join(samplesDir, "samples.json"), "utf8"));
+      const listed = index.samples;
+      check(listed.length === 4 && index.attribution === SAMPLES_CREDIT, `samples.json lists ${listed.length} samples with the attribution "${index.attribution}"`);
+      const states = new Set();
+      for (const [mode, target] of [["browser", page], ["server", serverPage]]) {
+        const row = await samplesRow(target);
+        check(row.visible && row.title === "Try a sample ECG" && row.credit === SAMPLES_CREDIT, `${mode} mode: the sample row shows ${JSON.stringify([row.visible, row.title, row.credit])}`);
+        check(JSON.stringify(row.buttons.map((b) => b.file)) === JSON.stringify(listed.map((s) => s.file)), `${mode} mode: the sample buttons are ${JSON.stringify(row.buttons)}`);
+        check(row.buttons.every((b, i) => b.title === listed[i].caption && b.text.startsWith(listed[i].label)), `${mode} mode: the sample buttons do not carry the labels and captions of samples.json: ${JSON.stringify(row.buttons)}`);
+        check(row.current === "", `${mode} mode: a sample is named as on screen before any click: "${row.current}"`);
+        for (const sample of listed) {
+          const path = join(samplesDir, sample.file);
+          const type = SAMPLE_TYPES[sample.file.split(".").pop()];
+          const clicked = await clickSample(target, sample.file);
+          const afterClick = await shownResult(target);
+          const named = (await samplesRow(target)).current;
+          check(named.includes(sample.caption) && named.includes(sample.style), `${mode} mode, ${sample.file}: the page names the sample as "${named}"`);
+          check(clicked.source?.width === sample.width && clicked.source?.height === sample.height, `${mode} mode, ${sample.file}: the picture is ${clicked.source?.width} x ${clicked.source?.height}, samples.json says ${sample.width} x ${sample.height}`);
+          // The same file, handed to the page as a dropped file (browser mode) or through the file chooser (server mode).
+          const given = mode === "browser" ? await sendTransferEvent(target, "drop", sample.file, readFileSync(path), type) : await chooseFile(target, path);
+          const afterGiven = await shownResult(target);
+          check(clicked.inputHash === given.inputHash && maxAbsDiff(clicked.logits, given.logits) === 0, `${mode} mode, ${sample.file}: the sample button and the same file given by hand reach the model as different pictures`);
+          check(JSON.stringify(clicked.input) === JSON.stringify(given.input), `${mode} mode, ${sample.file}: input is ${JSON.stringify(clicked.input)} after the click and ${JSON.stringify(given.input)} for the same file given by hand`);
+          check(afterClick === afterGiven, `${mode} mode, ${sample.file}: the page shows another result after the click than for the same file given by hand:\n${afterClick}\n${afterGiven}`);
+          check(clicked.mode === mode && clicked.input.blank === false, `${mode} mode, ${sample.file}: mode ${clicked.mode}, input ${JSON.stringify(clicked.input)}`);
+          check((await samplesRow(target)).current === "", `${mode} mode, ${sample.file}: the page still names the sample after another image was given`);
+          states.add(clicked.input.usable ? "usable" : "turned away");
+        }
+        // The Rotate button works on a sample like on any image, and the sample stays named.
+        const upright = await clickSample(target, listed[0].file);
+        const turned = await rotateOnce(target);
+        check(upright.rotation === 0 && turned.rotation === 90 && turned.inputHash !== upright.inputHash, `${mode} mode: Rotate did not turn the sample (${upright.rotation}, ${turned.rotation})`);
+        check((await samplesRow(target)).current.includes(listed[0].caption), `${mode} mode: the sample is no longer named after Rotate`);
+      }
+      check(states.has("usable"), "no sample passed the input check of the placeholder model, so the usable state was not compared");
+      check(serverPage.requests.some((r) => r.method === "GET" && r.url.endsWith(`/samples/${listed[0].file}`)), "server mode did not download the sample from this site");
+      console.log(`sample ECGs: ${listed.length} buttons, a click gives the same result as the same file given by hand (browser and server mode; states seen: ${[...states].join(", ")})`);
+
+      // No samples.json on the host, or one that cannot be used: the row is not shown, and the app works.
+      const broken = [
+        ["missing", (route) => route.fulfill({ status: 404, contentType: "text/plain", body: "not found" })],
+        ["not JSON", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "<!doctype html><title>index</title>" })],
+        ["a file name that is a path", (route) => route.fulfill({ json: { attribution: "x", samples: [{ file: "../model/model.onnx", caption: "x" }, { file: "a/b.png", caption: "y" }, { file: "c.png" }] } })],
+      ];
+      for (const [what, answer] of broken) {
+        let asked = 0;
+        const bare = await openApp(context, `${base}/`, (pg) =>
+          pg.route("**/samples/samples.json", (route) => {
+            asked++;
+            return answer(route);
+          }),
+        );
+        await bare.waitForTimeout(150); // the row would be filled right after the answer; give it a moment
+        const row = await samplesRow(bare);
+        check(asked === 1 && !row.visible && row.buttons.length === 0, `samples.json ${what}: asked ${asked} times, the row shows ${JSON.stringify(row)}`);
+        const result = await chooseFile(bare, join(fixturesDir, "small.png"));
+        check(result.inputGray.length === pixels && (await renderedRows(bare)).rows.every((r) => r.percent.endsWith("%")), `samples.json ${what}: the app does not analyze an image`);
+        await bare.close();
+      }
+      console.log("sample ECGs: the row is not shown when samples.json is missing, is not JSON, or lists unusable entries");
+    }
+
     // Drag and drop, with one image.
     {
       const fx = FIXTURES[0];
@@ -1086,18 +1235,32 @@ async function main() {
       console.log(`screenshots: ${screenshotsDir}`);
     }
 
-    // Static hosting: no Python server, no cross-origin isolation, one thread.
+    // Static hosting: no Python server, no cross-origin isolation, one thread. The folder is
+    // built for this run: the app files of web/ and the placeholder as model/.
     const staticPort = await freePort();
-    staticServer = startProcess(python, ["-m", "http.server", String(staticPort), "--bind", "127.0.0.1", "--directory", join(root, "web")]);
+    const staticDir = buildStaticDir(join(work, "static"), webDir, modelDir);
+    staticServer = startProcess(python, ["-m", "http.server", String(staticPort), "--bind", "127.0.0.1", "--directory", staticDir]);
     await waitForHttp(`http://127.0.0.1:${staticPort}/index.html`, staticServer, "http.server");
     const staticPage = await openApp(context, `http://127.0.0.1:${staticPort}/`);
     const staticEnv = await staticPage.evaluate(() => self.crossOriginIsolated);
     await chooseFile(staticPage, join(fixturesDir, "large.png")); // warm-up run
     const viaStatic = await chooseFile(staticPage, join(fixturesDir, "large.png"));
     const viaIsolated = await chooseFile(page, join(fixturesDir, "large.png"));
+    check(viaStatic.response.model.name === PLACEHOLDER_MODEL, `static hosting used the model "${viaStatic.response.model.name}", expected the placeholder`);
+    check(viaIsolated.response.model.name === PLACEHOLDER_MODEL, `the page of ecgai.serve used the model "${viaIsolated.response.model.name}", expected the placeholder`);
     check(staticEnv === false && viaStatic.threads === 1, `static hosting should run single-threaded, got ${viaStatic.threads} threads (isolated: ${staticEnv})`);
     check(viaStatic.inputHash === viaIsolated.inputHash, "static hosting produced a different model input");
     check(maxAbsDiff(viaStatic.logits, viaIsolated.logits) <= 1e-4, "static hosting produced different logits");
+    // The sample row on a static host: the folder is there, so the row is, and a click works.
+    {
+      const sample = JSON.parse(readFileSync(join(webDir, "samples", "samples.json"), "utf8")).samples[0];
+      const row = await samplesRow(staticPage);
+      check(row.visible && row.buttons.length === 4 && row.credit === SAMPLES_CREDIT, `static hosting: the sample row shows ${JSON.stringify(row)}`);
+      const clicked = await clickSample(staticPage, sample.file);
+      const afterClick = await shownResult(staticPage);
+      const dropped = await sendTransferEvent(staticPage, "drop", sample.file, readFileSync(join(webDir, "samples", sample.file)), SAMPLE_TYPES[sample.file.split(".").pop()]);
+      check(clicked.inputHash === dropped.inputHash && afterClick === (await shownResult(staticPage)), "static hosting: the sample button and the dropped file give different results");
+    }
     check(staticPage.consoleErrors.length === 0, `console errors on static hosting: ${staticPage.consoleErrors.join(" | ")}`);
 
     // ---- report ----

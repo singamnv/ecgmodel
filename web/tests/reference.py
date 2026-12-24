@@ -1,6 +1,6 @@
 """Reference outputs from ecgai/preprocess.py and ecgai/meta.py for the JavaScript parity tests.
 
-Run from the repository root with the project interpreter. Two subcommands:
+Run from the repository root with the project interpreter. Three subcommands:
 
     .venv/bin/python web/tests/reference.py cases --out DIR [--seed 0] [--count 120]
         Random and hand-picked inputs with the Python results, read by preprocess_parity.mjs.
@@ -15,20 +15,28 @@ Run from the repository root with the project interpreter. Two subcommands:
         Python decodes from each. Read by e2e.mjs.
 
     .venv/bin/python web/tests/reference.py nan-model --out FILE
-        A copy of web/model/model.onnx that returns NaN for its first task, for the test of
-        the error message in e2e.mjs. This placeholder file only works with the dummy model
-        from scripts/make_dummy_model.py (it changes the tensor "head.bias").
+        A copy of the placeholder model.onnx that returns NaN for its first task, for the test
+        of the error message in e2e.mjs (it changes the tensor "head.bias").
+
+All three work on the PLACEHOLDER model of scripts/make_dummy_model.py and never read
+web/model/, so the tests give the same result whatever model is shipped there. Every
+subcommand takes --model-dir DIR, a directory that scripts/make_dummy_model.py --out DIR
+has written. Without it the placeholder is generated into a temporary directory.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import hashlib
+import importlib.util
 import io
 import json
 import struct
 import sys
+import tempfile
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -56,6 +64,29 @@ from ecgai.preprocess import (  # noqa: E402
     to_tensor,
 )
 from ecgai.tasks import INPUT_CHECK_TASK  # noqa: E402
+
+
+@contextlib.contextmanager
+def placeholder_model(model_dir: Path | None) -> Iterator[Path]:
+    """Yield a directory that holds the placeholder model.onnx and model_meta.json.
+
+    model_dir: a directory written by scripts/make_dummy_model.py --out, or None to generate
+    the placeholder into a temporary directory that is removed afterwards. web/model/ is never
+    used: it may hold a real model, and these tests are written for the placeholder.
+    """
+    if model_dir is not None:
+        for name in ("model.onnx", "model_meta.json"):
+            if not (model_dir / name).is_file():
+                raise SystemExit(f"{model_dir / name} not found. Write the placeholder with: scripts/make_dummy_model.py --out {model_dir}")
+        yield model_dir
+        return
+    spec = importlib.util.spec_from_file_location("make_dummy_model", ROOT / "scripts" / "make_dummy_model.py")
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    with tempfile.TemporaryDirectory(prefix="ecgai-placeholder-") as tmp:
+        builder.build_dummy(tmp)
+        yield Path(tmp)
+
 
 # (width, height) pairs that hit every branch of the resize code for the default 448 x 320 target.
 FIXED_SIZES = [
@@ -334,7 +365,7 @@ def _png_with_exif(gray: np.ndarray, orientation: int, late: bool = False) -> by
     return head + (idat + exif_chunk if late else exif_chunk + idat) + _chunk(b"IEND", b"")
 
 
-def write_cases(out: Path, seed: int, count: int) -> None:
+def write_cases(out: Path, seed: int, count: int, model_dir: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
     cases = []
@@ -461,23 +492,21 @@ def write_cases(out: Path, seed: int, count: int) -> None:
     zs += [float(v) for v in sigmoid_rng.uniform(-750, 750, 500)]
     sigmoids = [{"z": z, "p": sigmoid(z)} for z in zs]
 
-    # predict_response for random logits against the shipped model metadata, with the page check
-    # passing and failing and with the blank flag set and unset.
-    meta_path = ROOT / "web" / "model" / "model_meta.json"
+    # predict_response for random logits against the placeholder metadata (model_dir, never
+    # web/model/), with the page check passing and failing and with the blank flag set and unset.
+    meta_path = model_dir / "model_meta.json"
     responses = []
-    validation = []
-    if meta_path.exists():
-        meta = ModelMeta.load(meta_path)
-        page = next((i for i, t in enumerate(meta.tasks) if t.key == INPUT_CHECK_TASK), None)
-        for scale in (0.5, 2.0, 6.0, 40.0):
-            for page_logit, blank_flag in ((4.0, False), (-4.0, False), (4.0, True), (-4.0, True)):
-                logits = (rng.standard_normal(len(meta.tasks)) * scale).astype(np.float32)
-                if page is not None:
-                    logits[page] = page_logit
-                responses.append(
-                    {"logits": [float(v) for v in logits], "blank": blank_flag, "response": meta.predict_response(logits, blank=blank_flag)}
-                )
-        validation = _validation_cases(json.loads(meta_path.read_text()))
+    meta = ModelMeta.load(meta_path)
+    page = next((i for i, t in enumerate(meta.tasks) if t.key == INPUT_CHECK_TASK), None)
+    for scale in (0.5, 2.0, 6.0, 40.0):
+        for page_logit, blank_flag in ((4.0, False), (-4.0, False), (4.0, True), (-4.0, True)):
+            logits = (rng.standard_normal(len(meta.tasks)) * scale).astype(np.float32)
+            if page is not None:
+                logits[page] = page_logit
+            responses.append(
+                {"logits": [float(v) for v in logits], "blank": blank_flag, "response": meta.predict_response(logits, blank=blank_flag)}
+            )
+    validation = _validation_cases(json.loads(meta_path.read_text()))
 
     (out / "cases.json").write_text(
         json.dumps(
@@ -508,7 +537,7 @@ def _all_alpha_png() -> bytes:
     return png.getvalue()
 
 
-def write_gray(out: Path, images: list[Path], rotate: list[str]) -> None:
+def write_gray(out: Path, images: list[Path], rotate: list[str], model_dir: Path) -> None:
     """Model inputs (DIR/<name>.gray) and native-size decode digests (DIR/decoded.json).
 
     decoded.json maps each file name to the width, height, and SHA-256 of the decoded gray image
@@ -521,9 +550,11 @@ def write_gray(out: Path, images: list[Path], rotate: list[str]) -> None:
     DIR/exif/ gets the hand-made EXIF files of exif_variants.py, and DIR/exif_variants.json a
     list of {"name", "type", "width", "height", "quadrants"}: the picture ecgai.preprocess
     decodes from each file (its size and the mean gray level of its four quadrants).
+
+    The model input size comes from the metadata in model_dir (the placeholder model).
     """
     out.mkdir(parents=True, exist_ok=True)
-    spec = ModelMeta.load(ROOT / "web" / "model" / "model_meta.json").spec
+    spec = ModelMeta.load(model_dir / "model_meta.json").spec
     (out / "alpha_all.png").write_bytes(_all_alpha_png())
     yy, xx = np.mgrid[0:60, 0:90]
     (out / "exif_late.png").write_bytes(_png_with_exif(((xx * 3 + yy * 5) % 256).astype(np.uint8), 6, late=True))
@@ -562,12 +593,12 @@ def write_gray(out: Path, images: list[Path], rotate: list[str]) -> None:
     (out / "exif_variants.json").write_text(json.dumps(variants))
 
 
-def write_nan_model(out: Path) -> None:
-    """A copy of web/model/model.onnx whose first output is always NaN, for the error path tests."""
+def write_nan_model(out: Path, model_dir: Path) -> None:
+    """A copy of the placeholder model.onnx in model_dir whose first output is always NaN, for the error path tests."""
     import onnx
     from onnx import numpy_helper
 
-    model = onnx.load(ROOT / "web" / "model" / "model.onnx")
+    model = onnx.load(model_dir / "model.onnx")
     bias = next(t for t in model.graph.initializer if t.name == "head.bias")
     values = numpy_helper.to_array(bias).copy()
     values[0] = np.nan
@@ -589,13 +620,21 @@ def main() -> None:
     p_gray.add_argument("images", type=Path, nargs="+")
     p_nan = sub.add_parser("nan-model")
     p_nan.add_argument("--out", type=Path, required=True)
+    for p in (p_cases, p_gray, p_nan):
+        p.add_argument(
+            "--model-dir",
+            type=Path,
+            default=None,
+            help="directory with the placeholder model (scripts/make_dummy_model.py --out DIR); default: generate it into a temporary directory",
+        )
     args = parser.parse_args()
-    if args.command == "cases":
-        write_cases(args.out, args.seed, args.count)
-    elif args.command == "gray":
-        write_gray(args.out, args.images, args.rotate)
-    else:
-        write_nan_model(args.out)
+    with placeholder_model(args.model_dir) as model_dir:
+        if args.command == "cases":
+            write_cases(args.out, args.seed, args.count, model_dir)
+        elif args.command == "gray":
+            write_gray(args.out, args.images, args.rotate, model_dir)
+        else:
+            write_nan_model(args.out, model_dir)
 
 
 if __name__ == "__main__":

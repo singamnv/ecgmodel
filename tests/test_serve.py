@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import importlib.util
 import io
 import json
@@ -23,7 +24,7 @@ from PIL import Image
 
 import ecgai.serve.app as serve_app
 from ecgai.meta import SCHEMA_VERSION, ModelMeta, risk_band
-from ecgai.preprocess import BMP16_ERROR, PreprocessSpec, preprocess_bytes
+from ecgai.preprocess import BMP16_ERROR, PreprocessSpec, model_input_from_bytes, preprocess_bytes
 from ecgai.serve import create_app
 from ecgai.serve.app import BUSY_ERROR, MAX_PIXELS, MAX_UPLOAD_BYTES, NON_FINITE_ERROR, ROTATE_ERROR, fnv1a_32
 from ecgai.tasks import INPUT_CHECK_TASK, TASK_KEYS, get_task
@@ -1058,6 +1059,112 @@ def test_dockerfile_copies_every_file_the_page_loads():
     assert {"app.js", "meta.js", "preprocess.js", "format.js", "startup-check.js", "styles.css"} <= needed
     assert needed <= copied, f"not copied into the image: {sorted(needed - copied)}"
     assert all((web / name).is_file() for name in needed)
+
+
+def test_sample_ecgs_are_complete_and_served(model_dir):
+    """web/samples: what the page offers under "Try a sample ECG" (scripts/make_web_samples.py writes it)."""
+    web = ROOT / "web"
+    samples_dir = web / "samples"
+    index = json.loads((samples_dir / "samples.json").read_text())
+    credit = "Sample pages are drawn from PTB-XL recordings (Wagner et al., Sci Data 2020, CC BY 4.0)."
+    assert index["attribution"] == credit
+    assert credit in (web / "index.html").read_text()  # the page shows the same sentence under the buttons
+    assert index["source"]["license"] == "CC BY 4.0" and "PTB-XL" in index["source"]["dataset"] and index["source"]["changes"]
+    listed = index["samples"]
+    assert len(listed) == 4 and len({s["file"] for s in listed}) == 4
+    # Only what samples.json lists is in the folder: nothing else is shipped by accident.
+    assert {p.name for p in samples_dir.iterdir()} == {"samples.json"} | {s["file"] for s in listed}
+    assert sorted(s["style"] for s in listed) == ["clean page", "clean page", "simulated photo", "simulated photo"]
+    for s in listed:
+        assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.(png|jpe?g)", s["file"]), s["file"]  # a plain file name, as app.js requires
+        assert s["caption"].endswith("(cardiologist label)") and s["label"]
+        data = (samples_dir / s["file"]).read_bytes()
+        assert len(data) == s["bytes"] <= 400 * 1024
+        with Image.open(io.BytesIO(data)) as img:
+            assert img.size == (s["width"], s["height"]) and 1300 <= max(img.size) <= 1450
+        page = model_input_from_bytes(data, PreprocessSpec())  # the decoder of the server reads it
+        assert not page.blank and 40 < page.gray.mean() < 250 and page.gray.std() > 8  # a page with content
+
+    # The Docker image copies the folder, and the server hands it out like the other static files.
+    assert "COPY web/samples/ web/samples/" in (ROOT / "Dockerfile").read_text().splitlines()
+    c = TestClient(create_app(model_dir=model_dir, web_dir=web))
+    r = c.get("/samples/samples.json")
+    assert r.status_code == 200 and r.json() == index and "default-src 'self'" in r.headers["content-security-policy"]
+    for s in listed:
+        r = c.get(f"/samples/{s['file']}")
+        assert r.status_code == 200 and r.content == (samples_dir / s["file"]).read_bytes()
+        assert r.headers["content-type"] == ("image/png" if s["file"].endswith(".png") else "image/jpeg")
+        assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def _run_script(name: str, *args) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(ROOT / "scripts" / name), *map(str, args)], cwd=ROOT, capture_output=True, text=True, timeout=600)
+
+
+def test_scripts_that_need_the_signal_store_say_so_when_it_is_missing(model_dir, tmp_path):
+    """scripts/check_web_model.py and scripts/make_web_samples.py draw PTB-XL ECGs: without the store they stop with a clear message."""
+    done = _run_script("check_web_model.py", model_dir, "--store", tmp_path / "no_store", "--skip-browser", "--allow-placeholder")
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "The PTB-XL signal store is not on this disk" in done.stdout and "Traceback" not in done.stderr
+    done = _run_script("check_web_model.py", tmp_path / "no_model")
+    assert done.returncode == 2 and "model.onnx was not found" in done.stdout
+    done = _run_script("make_web_samples.py", "--store", tmp_path / "no_store", "--out", tmp_path / "samples")
+    assert done.returncode == 1 and "The PTB-XL signal store was not found" in done.stderr and "Traceback" not in done.stderr
+    assert not (tmp_path / "samples").exists()
+
+
+def test_check_web_model_requires_files_from_one_export(model_dir, tmp_path):
+    """All three paths read the same two files, so a metadata file of another model must be caught by the hashes of the export report."""
+    no_store = ("--store", tmp_path / "no_store", "--skip-browser")
+    done = _run_script("check_web_model.py", model_dir, *no_store)
+    assert done.returncode == 1 and "is the placeholder written by scripts/make_dummy_model.py" in done.stdout, done.stdout + done.stderr
+
+    folder = tmp_path / "export"
+    folder.mkdir()
+    for name in ("model.onnx", "model_meta.json"):
+        (folder / name).write_bytes((model_dir / name).read_bytes())
+    digest = {key: hashlib.sha256((folder / name).read_bytes()).hexdigest() for key, name in (("onnx", "model.onnx"), ("meta", "model_meta.json"))}
+    (folder / "export_report.json").write_text(json.dumps({"sha256": digest}))
+    # Matching hashes: the check goes on (and then stops because this test has no signal store).
+    done = _run_script("check_web_model.py", folder, *no_store, "--allow-placeholder")
+    assert done.returncode == 2 and "pairing: model.onnx and model_meta.json are the two files recorded in" in done.stdout, done.stdout + done.stderr
+    # The same folder without a report: said, not failed.
+    done = _run_script("check_web_model.py", model_dir, *no_store, "--allow-placeholder")
+    assert done.returncode == 2 and "pairing: NOT checked" in done.stdout
+    # A metadata file that is not the one of the export (here one changed calibration slope).
+    changed = json.loads((folder / "model_meta.json").read_text())
+    changed["tasks"][0]["calibration"]["a"] *= 0.5
+    (folder / "model_meta.json").write_text(json.dumps(changed))
+    done = _run_script("check_web_model.py", folder, *no_store, "--allow-placeholder")
+    assert done.returncode == 1 and "model_meta.json in" in done.stdout and "differs from what the export recorded" in done.stdout, done.stdout + done.stderr
+    # The report can also be named: this is how web/model is checked after the copy.
+    done = _run_script("check_web_model.py", model_dir, *no_store, "--allow-placeholder", "--export-report", folder / "export_report.json")
+    assert done.returncode == 2 and "pairing: model.onnx and model_meta.json are the two files recorded in" in done.stdout
+    done = _run_script("check_web_model.py", model_dir, *no_store, "--allow-placeholder", "--export-report", tmp_path / "missing.json")
+    assert done.returncode == 2 and "missing.json was not found" in done.stdout
+
+
+def test_check_web_model_agrees_on_the_placeholder(model_dir, meta, tmp_path):
+    """The real-model check, without its browser part, on the placeholder: Python and the server agree on every picture."""
+    if not (ROOT / "data" / "processed" / "ptbxl" / "manifest.csv").is_file():
+        pytest.skip("the PTB-XL signal store is not on this disk")
+    done = _run_script("check_web_model.py", model_dir, "--skip-browser", "--allow-placeholder", "--keep", tmp_path / "kept")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "OK so far: Python and the server agree on every picture" in done.stdout
+    kept = json.loads((tmp_path / "kept" / "results.json").read_text())
+    assert kept["problems"] == [] and set(kept["paths"]) == {"Python", "server API"}
+    groups = [p["group"] for p in kept["pictures"]]
+    assert groups.count("ecg") == 36 and groups.count("other") == 17 and groups.count("sample") == 4
+    # The same pictures on every run: two runs can only be compared when the set is fixed.
+    spec = importlib.util.spec_from_file_location("check_web_model", ROOT / "scripts" / "check_web_model.py")
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    rows, signals = check.load_store(ROOT / "data" / "processed" / "ptbxl")
+    (tmp_path / "again").mkdir()
+    long_side = max(meta.spec.height, meta.spec.width)
+    again = check.draw_pictures(check.choose_ecgs(rows, check.SEED), signals, tmp_path / "again", long_side, check.SEED, ROOT / "web" / "samples")
+    assert [p["file"] for p in again] == [p["file"] for p in kept["pictures"]]
+    assert all((tmp_path / "again" / p["file"]).read_bytes() == (tmp_path / "kept" / p["file"]).read_bytes() for p in again)
 
 
 def test_server_imports_without_training_dependencies():

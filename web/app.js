@@ -12,6 +12,10 @@
  * image is blank, or the input check did not recognise a 12-lead ECG page) the rows are drawn
  * without percentages and bands, and the page says why.
  *
+ * Sample ECGs: when samples/samples.json is there, the page shows a row of buttons under the
+ * upload box. A click downloads that picture from this site and hands it to the same code as a
+ * pasted image. Without the file the row stays hidden.
+ *
  * After every run, window.__ecgLast holds {inputChecksum, inputMean, logits, response, ...}
  * for automated tests.
  */
@@ -61,6 +65,7 @@ const state = {
   session: null,
   threads: 1,
   file: null, // the image on screen
+  inputSeq: 0, // counts the images handed to handleFile and the sample downloads that were started
   rotation: 0, // degrees clockwise chosen with the rotate button, for the image on screen
   shown: null, // {response, forced} of the result on screen; forced = "show estimates anyway" was used
   ready: null, // promise that resolves when metadata (and the model, in browser mode) is loaded
@@ -726,9 +731,13 @@ function startRun() {
   state.queue = state.queue.then(() => analyze(file, runId, rotation)).catch((err) => console.error(err));
 }
 
-/** Entry point for every input path (paste, drop, file chooser, camera). */
-function handleFile(file) {
+/**
+ * Entry point for every input path (paste, drop, file chooser, camera, sample button).
+ * `sample` is the samples.json entry when the file is one of the sample ECGs.
+ */
+function handleFile(file, sample = null) {
   if (!file) return;
+  state.inputSeq++; // a sample that is still downloading must not replace this image later
   if (state.startError) {
     showError(state.startError); // nothing can run; keep saying why
     return;
@@ -746,6 +755,7 @@ function handleFile(file) {
   state.rotation = 0;
   showOriginal(file);
   showRotation();
+  showSampleNote(sample);
   startRun();
 }
 
@@ -765,6 +775,78 @@ function showAnyway() {
   renderShown();
   if (window.__ecgLast) window.__ecgLast.forced = true;
   $("results-title").focus(); // the button is gone now; keep keyboard focus in the results
+}
+
+// ---------------------------------------------------------------------------------------
+// Sample ECGs
+// ---------------------------------------------------------------------------------------
+
+// A sample file is a plain file name in the samples folder, never a path.
+const SAMPLE_FILE = /^[A-Za-z0-9][A-Za-z0-9_.-]*\.(png|jpe?g|webp)$/;
+const SAMPLE_TYPE = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
+
+/** The usable entries of a samples.json object: [] when it does not have the expected shape. */
+function sampleEntries(index) {
+  if (!index || typeof index !== "object" || !Array.isArray(index.samples)) return [];
+  const text = (v) => typeof v === "string" && v.trim() !== "";
+  return index.samples.filter((s) => s && typeof s === "object" && text(s.file) && SAMPLE_FILE.test(s.file) && text(s.caption));
+}
+
+/** Under the sample buttons: which sample is on screen. Hidden for any other image. */
+function showSampleNote(sample) {
+  const note = $("samples-current");
+  note.hidden = !sample;
+  note.textContent = sample ? `Sample on screen: ${sample.caption}${typeof sample.style === "string" && sample.style ? `, ${sample.style}` : ""}.` : "";
+}
+
+/** A click on a sample button: download the picture and treat it like a pasted image. */
+async function loadSample(sample) {
+  if (state.startError) {
+    showError(state.startError);
+    return;
+  }
+  clearError();
+  const seq = ++state.inputSeq;
+  try {
+    const res = await fetch(`samples/${sample.file}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    if (seq !== state.inputSeq) return; // another image was chosen while this one was downloading
+    const type = SAMPLE_TYPE[sample.file.split(".").pop().toLowerCase()];
+    handleFile(new File([blob], sample.file, { type }), sample);
+  } catch (err) {
+    if (seq !== state.inputSeq) return;
+    console.error(err);
+    showError("The sample image could not be loaded. Check your connection and try again.");
+  }
+}
+
+/**
+ * Show the row "Try a sample ECG" when this site has samples/samples.json. The row stays
+ * hidden when the file is missing (a static host without the samples folder) or unusable.
+ */
+async function initSamples() {
+  let index = null;
+  try {
+    const res = await fetch("samples/samples.json", { cache: "no-cache" });
+    if (!res.ok) return;
+    index = await res.json();
+  } catch {
+    return;
+  }
+  const samples = sampleEntries(index);
+  if (!samples.length) return;
+  $("samples-buttons").replaceChildren(
+    ...samples.map((sample) => {
+      const label = typeof sample.label === "string" && sample.label.trim() ? sample.label : sample.caption;
+      const photo = typeof sample.style === "string" && /photo/i.test(sample.style);
+      const button = el("button", { type: "button", class: "btn btn-small", "data-sample": sample.file, title: sample.caption, text: photo ? `${label}, photo` : label });
+      button.addEventListener("click", () => loadSample(sample));
+      return button;
+    }),
+  );
+  if (typeof index.attribution === "string" && index.attribution.trim()) $("samples-credit").textContent = index.attribution;
+  $("samples").hidden = false;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -859,6 +941,7 @@ function bindInputs() {
 }
 
 bindInputs();
+initSamples().catch((err) => console.error(err)); // on its own: the row does not wait for the model, and a failure here does not stop the app
 state.ready = init();
 state.ready.catch((err) => {
   console.error(err);
