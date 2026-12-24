@@ -98,7 +98,8 @@ Run time and design
     its ECG. The full run (53 experiments, 21434 pictures) took 13 minutes with --workers 2 on
     a 4 core CPU without GPU that was busy with another job. --workers 1 runs everything in
     this process. The run is deterministic: a second run writes the same JSON apart from
-    "created_utc".
+    "created_utc". If a worker process is killed (out of memory, for example), the run stops
+    with one line and exit code 2 and writes nothing.
 
 Options
     --limit N       the first N ECGs of each part of each sample (quick runs, tests)
@@ -121,6 +122,8 @@ import multiprocessing
 import os
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import replace
 from pathlib import Path
 
@@ -757,8 +760,13 @@ def run_experiments(parts: list[dict], model_dir: Path, data_dir: Path, workers:
         collect(map(_score_ecg, jobs))
     else:
         # "spawn": a fresh interpreter per worker, so no thread of this process is copied into it.
-        with multiprocessing.get_context("spawn").Pool(workers, initializer=_init_worker, initargs=(str(model_dir), str(data_dir), sha256)) as pool:
-            collect(pool.imap(_score_ecg, jobs, chunksize=1))
+        # A ProcessPoolExecutor notices a worker that ended (multiprocessing.Pool would wait for its result for ever).
+        context = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(workers, mp_context=context, initializer=_init_worker, initargs=(str(model_dir), str(data_dir), sha256)) as pool:
+            try:
+                collect(pool.map(_score_ecg, jobs))  # results come back in the order of the jobs
+            except BrokenProcessPool as exc:
+                raise StressError(WORKER_ENDED) from exc
     for p, part in enumerate(parts):
         mine = [r for r, o in zip(results, owner) if o == p]
         part["logits"] = {name: np.stack([r[0][k] for r in mine]) for k, name in enumerate(part["names"])}
@@ -1064,6 +1072,7 @@ def markdown_table(report: dict) -> str:
     return "\n".join(lines)
 
 
+WORKER_ENDED = "a worker process ended before it gave its result (killed, out of memory, or an error printed above). Nothing was written. Run again; --workers 1 needs the least memory."
 NO_INPUT_CHECK = "note: this model has no input check. Every picture that is not blank counts as passed, so no experiment can get class B."
 
 

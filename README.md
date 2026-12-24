@@ -128,14 +128,15 @@ measures five heads (AF, LBBB, MI, normal ECG, OMI); the full table is
   colored traces, a gray photocopy, moire, a photo of a monitor, a glare spot, a finger over a
   corner, a missing calibration pulse. At 10 degrees of rotation the AF probability of ECGs
   in AF already falls from 78% to 57% on average.
-- **Stopped by the input check**: pages turned by 90, 180 or 270 degrees (0% to 0.3% pass),
+- **Stopped by the input check**: pages turned by 90, 180 or 270 degrees (0% to 0.3% pass;
+  each of the two quarter turn rows of the table holds both directions),
   rotation by 30 degrees (0%), a page that fills a quarter of a screenshot (9%), the top half
   cut off (8%), six limb leads only (17% to 23%), the right half cut off (30%).
 - **Passes the input check but is read worse.** This is the group to know:
   - Rotation by 15 degrees (94% pass): AF AUROC 0.985 to 0.919, and 51% of the ECGs in AF stay
     in the AF high band against 88%. By 20 degrees (72% pass): OMI AUROC 0.907 to 0.764.
   - A page at half of the picture width, or a landscape page in a portrait photo (78% to 80%
-    pass): MI and OMI AUROC fall by 0.11 to 0.14.
+    pass): MI AUROC falls by 0.12 to 0.14 and OMI AUROC by 0.08 to 0.12.
   - Two ECGs in one picture (96% to 99% pass): OMI AUROC 0.52 to 0.63.
   - The left half cut off (88% pass): MI and OMI AUROC fall by about 0.07. The right quarter
     cut off (93% pass): AUROC kept, but the MI probability rises by 8 points on average.

@@ -1,7 +1,7 @@
 """Tests for scripts/stress_test.py: the picture changes, the summary numbers and the outputs.
 
 All tests but the last one need no data and no trained model: pages are drawn from made-up
-signals, numbers are made up, and one run uses a made-up data folder with the placeholder
+signals, numbers are made up, and the runs use a made-up data folder with the placeholder
 model of scripts/make_dummy_model.py. The last test runs the script on the real data with
 web/model and is skipped when either is missing.
 """
@@ -9,8 +9,12 @@ import importlib.util
 import io
 import json
 import math
+import os
+import signal
 import subprocess
 import sys
+import time
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
@@ -133,6 +137,8 @@ def test_baseline_is_the_clean_page_of_the_project(drawn, base):
     assert st.hires(SIG).shape == (1520, 2160, 3) and drawn["hires2160"].shape == (1520, 2160, 3)
     for name, width in (("down1200", 1200), ("down800", 800), ("down500", 500), ("down300", 300)):
         assert drawn[name].shape[1] == width and abs(drawn[name].shape[0] / width - 760 / 1080) < 0.005
+        assert st.EXPERIMENTS[name] == f"Shrunk to {width} px wide"
+    assert st.EXPERIMENTS["hires2160"] == f"Sharper page, {drawn['hires2160'].shape[1]} px wide"
 
 
 def test_rotations(drawn, base):
@@ -156,6 +162,58 @@ def test_rotations(drawn, base):
     assert st.rotate(base, -5).shape == small.shape and not np.array_equal(st.rotate(base, -5), small)
 
 
+def test_rotate_turns_counter_clockwise_by_the_given_angle():
+    # A dot 100 pixels to the right of the centre. Turned counter-clockwise by t it lies
+    # 100 cos(t) to the right of the centre and 100 sin(t) above it (rows count downwards).
+    img = np.full((200, 300, 3), 255, np.uint8)
+    img[95:105, 245:255] = 0
+    for degrees in (10, 30, -30, 90, 180, 270):
+        turned = st.rotate(img, degrees)
+        ys, xs = np.nonzero(turned[..., 0] < 128)
+        cy, cx = (turned.shape[0] - 1) / 2, (turned.shape[1] - 1) / 2
+        t = math.radians(degrees)
+        assert abs(xs.mean() - (cx + 100 * math.cos(t))) < 1.5 and abs(ys.mean() - (cy - 100 * math.sin(t))) < 1.5, degrees
+
+
+def test_each_experiment_draws_the_change_of_its_name_and_of_its_description(drawn, base):
+    """The name, the description (the text of the table row) and the picture must say the same thing."""
+    odd = st.make_pictures(SIG, OTHER, 1, _rng_for(1))
+    for angle in (5, 10, 15, 20, 30):  # ECG 0 counter-clockwise, ECG 1 clockwise
+        assert st.EXPERIMENTS[f"rot{angle}"] == f"Rotated {angle} degrees"
+        assert np.array_equal(drawn[f"rot{angle}"], st.rotate(base, angle)), angle
+        assert np.array_equal(odd[f"rot{angle}"](), st.rotate(base, -angle)), angle
+    for name, degrees, far in (("tilt10", 10, "top"), ("tilt30_top", 30, "top"), ("tilt30_right", 30, "right"), ("tilt45_top", 45, "top")):
+        assert st.EXPERIMENTS[name] == f"Tilted {degrees} degrees, {far} away"
+        assert np.array_equal(drawn[name], st.tilt(base, degrees, far)), name
+    # JPEG quality 30: the bytes Pillow writes for the clean page at that quality.
+    buf = io.BytesIO()
+    Image.fromarray(base).save(buf, "JPEG", quality=30)
+    assert st.EXPERIMENTS["jpeg30"] == "JPEG quality 30" and drawn["jpeg30"] == buf.getvalue()
+    # Pages drawn with other settings: the renderer of the project with exactly the change of the name.
+    changes = {
+        "gain10_nopulse": ("No calibration pulse", dict(cal_pulse="none")),
+        "gain5_pulse": ("Gain 5 mm/mV, with pulse", dict(gain_mm_per_mv=5.0)),
+        "gain5_nopulse": ("Gain 5 mm/mV, no pulse", dict(gain_mm_per_mv=5.0, cal_pulse="none")),
+        "gain20_pulse": ("Gain 20 mm/mV, with pulse", dict(gain_mm_per_mv=20.0)),
+        "gain20_nopulse": ("Gain 20 mm/mV, no pulse", dict(gain_mm_per_mv=20.0, cal_pulse="none")),
+        "speed50_pulse": ("Speed 50 mm/s, with pulse", dict(speed_mm_per_s=50.0)),
+        "speed50_nopulse": ("Speed 50 mm/s, no pulse", dict(speed_mm_per_s=50.0, cal_pulse="none")),
+        "limb6_3x2": ("6 limb leads only, 3 rows of 2", dict(lead_grid=(("I", "aVR"), ("II", "aVL"), ("III", "aVF")), rhythm_leads=("II",))),
+        "limb6_6x1": ("6 limb leads only, 6 rows", dict(lead_grid=(("I",), ("II",), ("III",), ("aVR",), ("aVL",), ("aVF",)), rhythm_leads=())),
+        "blue_nogrid": ("Blue traces, no grid", dict(trace_color=(0, 70, 200), grid_style="none")),
+        "red_nogrid": ("Red traces, no grid", dict(trace_color=(220, 30, 30), grid_style="none")),
+        "dark_render": ("White traces on black, no grid", dict(background=(0, 0, 0), trace_color=(255, 255, 255), ink_color=(255, 255, 255), grid_style="none")),
+    }
+    pages = [base]
+    for name, (text, change) in changes.items():
+        expected = render_page(SIG, replace(RenderParams(), **change), np.random.default_rng(0))
+        assert st.EXPERIMENTS[name] == text and np.array_equal(drawn[name], expected), name
+        assert all(p.shape != expected.shape or not np.array_equal(p, expected) for p in pages), name  # no page drawn twice
+        pages.append(expected)
+    defaults = RenderParams()  # the baseline is 10 mm/mV at 25 mm/s with a calibration pulse and 12 leads
+    assert (defaults.gain_mm_per_mv, defaults.speed_mm_per_s, defaults.cal_pulse != "none", sum(len(row) for row in defaults.lead_grid)) == (10.0, 25.0, True, 12)
+
+
 @pytest.mark.parametrize("name,width_share,area_share", [("pad_white72", 0.85, 0.72), ("pad_white50", 0.71, 0.50), ("pad_white25", 0.50, 0.25)])
 def test_padding_gives_the_stated_share(drawn, base, name, width_share, area_share):
     h, w = base.shape[:2]
@@ -163,6 +221,7 @@ def test_padding_gives_the_stated_share(drawn, base, name, width_share, area_sha
     ph, pw = picture.shape[:2]
     assert round(w / pw, 2) == width_share and round(h / ph, 2) == width_share
     assert abs(h * w / (ph * pw) - area_share) < 0.005
+    assert st.EXPERIMENTS[name] == f"White border, page {round(100 * w / pw)}% of width"
     y0, x0 = (ph - h) // 2, (pw - w) // 2
     assert np.array_equal(picture[y0 : y0 + h, x0 : x0 + w], base)
     border = np.ones((ph, pw), bool)
@@ -182,6 +241,7 @@ def test_portrait_frames_and_screenshots_hold_the_page(drawn, base):
     for name, share in (("screenshot50", 0.50), ("screenshot25", 0.25)):
         ph, pw = drawn[name].shape[:2]
         assert abs(h * w / (ph * pw) - share) < 0.005
+        assert st.EXPERIMENTS[name] == f"Screenshot, page {round(100 * h * w / (ph * pw))}% of area"
         x, y = cv2.minMaxLoc(cv2.matchTemplate(drawn[name], base[100:300, 100:400], cv2.TM_SQDIFF))[2]
         assert np.array_equal(drawn[name][y - 100 : y - 100 + h, x - 100 : x - 100 + w], base)  # the whole page, pixel for pixel
 
@@ -194,6 +254,7 @@ def test_two_ecg_pictures_hold_both_pages(drawn, base):
     assert stacked.shape == (2 * h, w, 3) and side.shape == (h, 2 * w, 3)
     assert np.array_equal(stacked[:h], base) and np.array_equal(stacked[h:], second)
     assert np.array_equal(side[:, :w], base) and np.array_equal(side[:, w:], second)
+    assert st.EXPERIMENTS["stacked"] == "Two ECGs, one above the other" and st.EXPERIMENTS["two_ecg_side_by_side"] == "Two ECGs side by side"
     assert [st.other_index(i, 10) for i in (0, 4, 5, 9)] == [5, 9, 0, 4] and st.other_index(0, 1) == 0
 
 
@@ -204,6 +265,17 @@ def test_crops(drawn, base):
     assert np.array_equal(drawn["crop_top50"], base[h // 2 :]) and drawn["crop_top50"].shape == (h // 2, w, 3)
     assert drawn["crop_right25"].shape == (h, 810, 3) and drawn["crop_bottom25"].shape == (570, w, 3) and drawn["crop_left15"].shape == (h, 918, 3)
     assert np.array_equal(drawn["crop_left15"], base[:, 162:])
+    # The description names the side that is cut off; the picture is the rest of the page.
+    kept = {
+        "crop_right25": ("Right 25% cut off", base[:, : int(0.75 * w)]),
+        "crop_bottom25": ("Bottom 25% cut off", base[: int(0.75 * h)]),
+        "crop_left15": ("Left 15% cut off", base[:, int(0.15 * w) :]),
+        "crop_right50": ("Right half cut off", base[:, : w // 2]),
+        "crop_left50": ("Left half cut off", base[:, w // 2 :]),
+        "crop_top50": ("Top half cut off", base[h // 2 :]),
+    }
+    for name, (text, picture) in kept.items():
+        assert st.EXPERIMENTS[name] == text and np.array_equal(drawn[name], picture), name
 
 
 def test_tilt_makes_the_far_edge_shorter(drawn, base):
@@ -329,6 +401,8 @@ def test_class_rule_on_made_up_numbers():
     assert cls(1.0, [-0.05, 0.0], [0.0], [0.0]) == ("A", True)
     assert cls(1.0, [-0.0501, 0.2], [0.0], [0.0]) == ("C", False)
     assert cls(0.2, [-0.3], [0.0], [0.0]) == ("B", False)
+    # An AUROC that rises is not a drop, however large the rise.
+    assert cls(1.0, [0.2, 0.06], [0.0], [0.0]) == ("A", True) and st.classify(1.0, [0.2, 0.06], [0.0], [0.0])["max_auroc_drop"] == -0.06
     # Shifts: 5 points up or down, or 10 points mean absolute shift, on any head.
     assert cls(1.0, [0.0], [0.0499], [0.0999]) == ("A", True)
     assert cls(1.0, [0.0], [0.05], [0.0]) == ("C", False)
@@ -343,6 +417,29 @@ def test_class_rule_on_made_up_numbers():
     assert cls(0.005, [-0.273, -0.2, -0.27, -0.2, -0.26], [-0.131, -0.077, -0.012, -0.072, -0.01], [0.2, 0.1, 0.2, 0.2, 0.1])[0] == "B"  # rot30
     assert cls(0.986, [-0.004, -0.003, -0.002, -0.004, 0.0], [-0.027, 0.006, 0.078, -0.075, 0.002], [0.04, 0.01, 0.09, 0.09, 0.04])[0] == "C"  # crop_right25
     assert "0.05" in st.RULE["text"] and "50%" in st.RULE["text"] and "10 points" in st.RULE["text"] and "5 points" in st.RULE["text"]
+
+
+def test_worst_names_the_largest_drop_and_the_largest_shift_in_either_direction():
+    def head(change, shift, abs_shift):
+        return {"auroc_change": change, "mean_shift": shift, "mean_abs_shift": abs_shift}
+
+    # The largest shift is a fall (AF, 10.6 points down); normal_ecg has no AUROC; omi gained.
+    raw = {"afib_flutter": head(-0.066, -0.106, 0.12), "lbbb": head(-0.003, 0.012, 0.03), "mi_any": head(-0.043, -0.024, 0.08), "normal_ecg": head(NAN, -0.052, 0.07), "omi": head(0.026, 0.022, 0.06)}
+    assert st._worst(raw, 0.997, baseline=False) == {
+        "max_auroc_drop": 0.066, "max_auroc_drop_head": "afib_flutter", "max_mean_shift_points": -10.6, "max_mean_shift_head": "afib_flutter",
+        "max_mean_abs_shift_points": 12.0, "accuracy_kept": False, "class": "C",
+    }
+    up = st._worst(dict(raw, omi=head(-0.2, 0.21, 0.2)), 0.2, baseline=False)  # now omi rises most and falls most
+    assert (up["max_mean_shift_points"], up["max_mean_shift_head"], up["max_auroc_drop"], up["max_auroc_drop_head"], up["class"]) == (21.0, "omi", 0.2, "omi", "B")
+    # Every head gained: the largest drop is negative (the smallest gain).
+    better = st._worst({"lbbb": head(0.01, 0.0, 0.0), "omi": head(0.002, -0.001, 0.01)}, 1.0, baseline=False)
+    assert (better["max_auroc_drop"], better["max_auroc_drop_head"], better["max_mean_shift_points"], better["class"]) == (-0.002, "omi", -0.1, "A")
+    ref = st._worst(raw, 1.0, baseline=True)
+    assert ref["class"] == "ref" and ref["accuracy_kept"] is None and ref["max_mean_shift_head"] == "afib_flutter"
+    assert st._worst({}, 1.0, baseline=False) == {
+        "max_auroc_drop": None, "max_auroc_drop_head": None, "max_mean_shift_points": None, "max_mean_shift_head": None,
+        "max_mean_abs_shift_points": None, "accuracy_kept": True, "class": "A",
+    }
 
 
 def test_json_text_is_compact_below_the_heads_and_refuses_nan():
@@ -386,6 +483,12 @@ def test_markdown_table_of_a_tiny_made_up_report(tmp_path, capsys):
     assert capsys.readouterr().out.splitlines() == expected
     assert st.main(["--from-json", str(tmp_path / "missing.json")]) == 2
     assert "not found" in capsys.readouterr().err
+    # A file that is not a report of this script: one line, exit code 2, and nothing on stdout.
+    for text in ("not json", '{"a": 1}', "[1, 2]", '{"experiments": [{"name": "x"}]}'):
+        path.write_text(text)
+        assert st.main(["--from-json", str(path), "--table"]) == 2
+        printed = capsys.readouterr()
+        assert printed.out == "" and len(printed.err.strip().splitlines()) == 1 and printed.err.startswith("error:") and "is not a report" in printed.err
 
 
 def _made_up_meta(untrained: tuple = ()) -> ModelMeta:
@@ -421,9 +524,10 @@ def test_report_from_made_up_logits():
     names = ["baseline", "rot180", "gain5_pulse", "stacked"]
     strength = {"baseline": 2.0, "rot180": 0.0, "gain5_pulse": 2.0, "stacked": 2.0}
     page = {"baseline": 4.0, "rot180": np.where(np.arange(60) < 20, 4.0, -4.0), "gain5_pulse": 4.0, "stacked": 4.0}
+    # The two parts differ in size (60 and 40 ECGs), so a rate over all pictures is not the mean of the two parts.
     main = {
         "ptbxl": _made_up_part(rng, ("afib_flutter", "lbbb", "mi_any", "normal_ecg"), 60, names, strength, page),
-        "chongqing": _made_up_part(rng, ("omi",), 60, names, strength, page),
+        "chongqing": _made_up_part(rng, ("omi",), 40, names, strength, dict(page, rot180=page["rot180"][:40])),
     }
     main["chongqing"]["blank"]["gain5_pulse"][:3] = True  # three blank pictures do not pass
     second = {"ptbxl": _made_up_part(rng, st.SECOND_HEADS, 60, ["baseline", "gain5_pulse"], strength, page)}
@@ -433,7 +537,7 @@ def test_report_from_made_up_logits():
     assert report["model"] == {"name": "made-up", "created_utc": "2026-01-01T00:00:00Z", "backbone": "none", "sha256": "0" * 64}
     assert report["input_check"] == {"task": "aux_ecg_page", "threshold": 0.5} and report["limit"] == 60
     assert report["rule"] is st.RULE and "created_utc" not in report
-    assert report["samples"]["main"]["n"] == 120 and report["samples"]["second"]["experiments"] == ["baseline", "gain5_pulse"]
+    assert report["samples"]["main"]["n"] == 100 and report["samples"]["second"]["experiments"] == ["baseline", "gain5_pulse"]
     assert report["samples"]["main"]["chongqing"]["n_pos"] == {"omi": int(main["chongqing"]["frame"]["y_omi"].sum())}
     assert [h["trained"] for h in report["second_heads"]] == [True, False, True]
     by_name = {e["name"]: e for e in report["experiments"]}
@@ -444,14 +548,14 @@ def test_report_from_made_up_logits():
     assert all(h["auroc"] > 0.95 and h["auroc_change"] == 0 and h["auroc_change_ci95"] == [0.0, 0.0] and h["mean_shift_points"] == 0 for h in ref["heads"].values())
     assert ref["heads"]["lvh"]["sample"] == "second" and ref["heads"]["omi"]["dataset"] == "chongqing" and ref["second_sample"]["n_pictures"] == 60 and ref["second_sample"]["input_check_pass"] == 1.0
     assert ref["second_sample"]["accuracy_kept"] is None and "class" not in ref["second_sample"]
-    # rot180: the input check passes 20 of 60 pictures per part and the heads know nothing.
-    assert turned["input_check_pass"] == {"all": 0.3333, "ptbxl": 0.3333, "chongqing": 0.3333} and turned["n_pictures"] == 120
+    # rot180: the input check passes 20 of 60 and 20 of 40 pictures (40 of 100) and the heads know nothing.
+    assert turned["input_check_pass"] == {"all": 0.4, "ptbxl": 0.3333, "chongqing": 0.5} and turned["n_pictures"] == 100
     assert turned["class"] == "B" and turned["accuracy_kept"] is False and turned["max_auroc_drop"] > 0.3 and turned["max_auroc_drop_head"] in st.SHORT
     assert set(turned["heads"]) == set(st.SHORT) and "second_sample" not in turned
     assert all(0.2 < h["auroc"] < 0.8 and h["auroc_change_ci95"][1] < 0 for h in turned["heads"].values())
     # gain5_pulse: the same logits as the baseline, so nothing moves; blank pictures count as not passed.
     assert gain["class"] == "A" and gain["accuracy_kept"] is True and gain["max_auroc_drop"] == 0 and gain["max_mean_shift_points"] == 0
-    assert gain["n_blank"] == 3 and gain["input_check_pass"] == {"all": 0.975, "ptbxl": 1.0, "chongqing": 0.95}
+    assert gain["n_blank"] == 3 and gain["input_check_pass"] == {"all": 0.97, "ptbxl": 1.0, "chongqing": 0.925}
     assert gain["heads"]["av_block_1"]["n"] == 60 and gain["heads"]["av_block_1"]["band_changed"] == 0 and gain["heads"]["av_block_1"]["mean_shift_points"] == 0
     # The second sample is outside the class: its lvh head moved, the class of the five main heads stays A.
     assert gain["heads"]["lvh"]["mean_shift_points"] > 5 and gain["heads"]["lvh"]["band_changed"] > 0
@@ -459,31 +563,44 @@ def test_report_from_made_up_logits():
     # The pictures with two ECGs are also scored against the labels of the second ECG.
     assert all("auroc_other_ecg" in h for h in two["heads"].values()) and "auroc_other_ecg" not in gain["heads"]["omi"]
     y, p = main["chongqing"]["frame"]["y_omi"].to_numpy(), 1 / (1 + np.exp(-main["chongqing"]["logits"]["stacked"][:, 4].astype(float)))
-    assert two["heads"]["omi"]["auroc_other_ecg"] == pytest.approx(roc_auc_score(np.roll(y, -30), p), abs=1e-4)
+    assert two["heads"]["omi"]["auroc_other_ecg"] == pytest.approx(roc_auc_score(np.roll(y, -20), p), abs=1e-4)
     assert two["heads"]["omi"]["auroc"] == pytest.approx(roc_auc_score(y, p), abs=1e-4)
     notes = st.table_notes(report)  # the table itself cannot show this
     assert len(notes) == 1 and "gain5_pulse" in notes[0] and "rot180" not in notes[0] and st.table_notes(TINY_REPORT) == []
     table = st.markdown_table(report).splitlines()
-    assert len(table) == 2 + len(names) and table[3].startswith("| Upside down (180 degrees) | 33.3 |") and table[3].endswith("| B |")
+    assert len(table) == 2 + len(names) and table[3].startswith("| Upside down (180 degrees) | 40.0 |") and table[3].endswith("| B |")
     # Without the second sample, and with a main head that is not trained.
     alone = st.build_report(_made_up_meta(untrained=("omi",)), "0" * 64, main, None, n_boot=20)
     assert alone["samples"]["second"] is None and alone["limit"] is None
     assert all("omi" not in e["heads"] and "lvh" not in e["heads"] for e in alone["experiments"])
     assert "| n/a |" in st.markdown_table(alone).splitlines()[2]
+    # A model without an input check stops nothing: only blank pictures do not pass, class B cannot occur, and a note says so.
+    no_check = _made_up_meta()
+    no_check.input_check = None
+    open_report = st.build_report(no_check, "0" * 64, main, None, n_boot=20)
+    open_rows = {e["name"]: e for e in open_report["experiments"]}
+    assert open_report["input_check"] is None and open_rows["rot180"]["input_check_pass"]["all"] == 1.0 and open_rows["rot180"]["class"] == "C"
+    assert open_rows["gain5_pulse"]["input_check_pass"] == {"all": 0.97, "ptbxl": 1.0, "chongqing": 0.925}
+    assert st.table_notes(open_report) == [st.NO_INPUT_CHECK] and "no input check" in st.NO_INPUT_CHECK and st.NO_INPUT_CHECK not in notes
 
 
 # ---- the script as a whole ---------------------------------------------------------------------
 
 
 def _made_up_data(folder: Path) -> None:
-    """A data folder with the columns the samples need: 400 + 200 test ECGs that share 6 made-up signals."""
+    """A data folder with the columns the samples need: 400 + 200 test ECGs that share 6 made-up signals.
+
+    Some ECGs have two labels (rows 40 to 49: atrial fibrillation and LBBB; rows 270 to 279: LV
+    hypertrophy and AV block), so a sample that did not skip the ECGs it already holds would
+    hold one twice.
+    """
     signals = np.stack([np.round(_signal(k) * 1000) for k in range(6)]).astype(np.int16)
     block = lambda n, a, b: ((np.arange(n) >= a) & (np.arange(n) < b)).astype(float)  # noqa: E731
     n = 400
     ptbxl = pd.DataFrame({
         "ecg_uid": [f"ptbxl:{i:04d}" for i in range(n)], "split": "test", "sig_index": np.arange(n) % 6,
-        "y_afib_flutter": block(n, 0, 50), "y_lbbb": block(n, 50, 90), "y_mi_any": block(n, 90, 140), "y_normal_ecg": block(n, 140, 210),
-        "y_lvh": block(n, 210, 280), "y_low_voltage": block(n, 280, 290), "y_av_block_1": block(n, 290, 340),
+        "y_afib_flutter": block(n, 0, 50), "y_lbbb": block(n, 40, 90), "y_mi_any": block(n, 90, 140), "y_normal_ecg": block(n, 140, 210),
+        "y_lvh": block(n, 210, 280), "y_low_voltage": block(n, 280, 290), "y_av_block_1": block(n, 270, 340),
     })
     train = ptbxl.iloc[:30].assign(split="train", ecg_uid=[f"ptbxl:t{i}" for i in range(30)])
     n = 200
@@ -491,7 +608,7 @@ def _made_up_data(folder: Path) -> None:
     chongqing.loc[190:, "y_omi"] = NAN
     for name, frame in (("ptbxl", pd.concat([train, ptbxl])), ("chongqing", chongqing)):
         (folder / name).mkdir(parents=True)
-        frame.to_csv(folder / name / "manifest.csv", index=False)
+        frame.iloc[::-1].to_csv(folder / name / "manifest.csv", index=False)  # last row first: the samples must not depend on the row order
         np.save(folder / name / "signals.npy", signals)
 
 
@@ -506,11 +623,18 @@ def test_samples_are_fixed_and_follow_the_plan(made_up_data):
     main, second = st.load_main_sample(made_up_data), st.load_second_sample(made_up_data)["ptbxl"]
     assert len(main["ptbxl"]) == 200 and len(main["chongqing"]) == 170 and len(second) == 60 + 10 + 40 + 110
     assert (main["ptbxl"]["split"] == "test").all() and main["ptbxl"]["ecg_uid"].is_unique and second["ecg_uid"].is_unique
+    assert main["chongqing"]["ecg_uid"].is_unique and main["chongqing"]["y_omi"].notna().all()
     p = main["ptbxl"]
     assert (p["y_afib_flutter"].iloc[:40] == 1).all() and (p["y_lbbb"].iloc[40:75] == 1).all() and (p["y_mi_any"].iloc[75:120] == 1).all() and (p["y_normal_ecg"].iloc[120:180] == 1).all()
     c = main["chongqing"]["y_omi"].to_numpy()
     assert (c[:60] == 1).all() and (c[60:] == 0).all()
     assert (second["y_lvh"].iloc[:60] == 1).all() and (second["y_low_voltage"].iloc[60:70] == 1).all() and (second["y_av_block_1"].iloc[70:110] == 1).all()
+    # The seeds and the order of the draws are part of the test: another seed, or another order, gives other
+    # ECGs than the run of the README. These are the first and the last picks on the made-up data.
+    assert st.SEED == 20261224
+    assert list(p["ecg_uid"].iloc[:4]) == ["ptbxl:0036", "ptbxl:0008", "ptbxl:0010", "ptbxl:0041"] and list(p["ecg_uid"].iloc[-2:]) == ["ptbxl:0372", "ptbxl:0214"]
+    assert list(main["chongqing"]["ecg_uid"].iloc[:4]) == ["cq:0015", "cq:0024", "cq:0030", "cq:0003"] and list(main["chongqing"]["ecg_uid"].iloc[-2:]) == ["cq:0105", "cq:0160"]
+    assert list(second["ecg_uid"].iloc[:4]) == ["ptbxl:0271", "ptbxl:0225", "ptbxl:0255", "ptbxl:0238"] and list(second["ecg_uid"].iloc[-2:]) == ["ptbxl:0103", "ptbxl:0010"]
     again = st.load_main_sample(made_up_data)
     assert list(again["ptbxl"]["ecg_uid"]) == list(p["ecg_uid"]) and list(again["chongqing"]["ecg_uid"]) == list(main["chongqing"]["ecg_uid"])
     assert list(st.load_second_sample(made_up_data)["ptbxl"]["ecg_uid"]) == list(second["ecg_uid"])
@@ -527,6 +651,32 @@ def test_missing_data_or_model_exits_with_code_2_and_one_line(tmp_path, made_up_
     assert st.main(["--data-dir", str(made_up_data)]) == 2 and "--out" in capsys.readouterr().err
     assert st.main(["--out", str(out), "--only", "rot7", "--data-dir", str(made_up_data)]) == 2 and "unknown experiment" in capsys.readouterr().err
     assert not out.exists()
+    # A model file that onnxruntime cannot read.
+    broken = tmp_path / "broken_model"
+    _load_script("make_dummy_model").build_dummy(broken)
+    (broken / "model.onnx").write_bytes(b"not a model")
+    assert st.main(["--out", str(out), "--data-dir", str(made_up_data), "--model-dir", str(broken)]) == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and err[0].startswith("error:") and "could not be loaded" in err[0] and not out.exists()
+
+
+def test_an_output_that_cannot_be_written_is_refused_before_the_run(tmp_path, capsys):
+    """Neither the data nor the model is there. The error names the output, so the check comes before the run."""
+    (tmp_path / "a_file").write_text("x")
+    nothing = ["--data-dir", str(tmp_path / "no_data"), "--model-dir", str(tmp_path / "no_model")]
+    for args, reason in (
+        (["--out", str(tmp_path / "a_file" / "report.json")], "cannot be written"),  # below a file
+        (["--out", str(tmp_path)], "is a folder"),
+        (["--out", str(tmp_path / "report.json"), "--logits-out", str(tmp_path / "a_file" / "logits.npz")], "cannot be written"),
+    ):
+        assert st.main(args + nothing) == 2
+        err = capsys.readouterr().err.strip().splitlines()
+        assert len(err) == 1 and err[0].startswith("error:") and reason in err[0], args
+    # A folder that does not exist yet is fine. It is made when the report is written, not before.
+    st.check_output(tmp_path / "new" / "deeper" / "report.json")
+    st.check_output(tmp_path / "report.json")
+    assert st.main(["--out", str(tmp_path / "new" / "deeper" / "report.json")] + nothing) == 2
+    assert capsys.readouterr().err.startswith("error: data not found") and not (tmp_path / "new").exists()
 
 
 def test_run_on_made_up_data_with_the_placeholder_model(tmp_path, made_up_data, capsys):
@@ -564,13 +714,135 @@ def test_run_on_made_up_data_with_the_placeholder_model(tmp_path, made_up_data, 
     assert saved["second/ptbxl/gain5_pulse/blank"].shape == (3,) and "second/ptbxl/dark_invert/logits" not in saved.files
 
 
+def test_a_model_without_an_input_check_gets_a_note(tmp_path, made_up_data, capsys):
+    model_dir = tmp_path / "model"
+    _, meta_path = _load_script("make_dummy_model").build_dummy(model_dir)
+    meta = json.loads(meta_path.read_text())
+    del meta["input_check"]
+    meta_path.write_text(json.dumps(meta))
+    args = ["--model-dir", str(model_dir), "--data-dir", str(made_up_data), "--out", str(tmp_path / "report.json"), "--limit", "2", "--only", "dark_invert", "--workers", "1"]
+    cv_threads = cv2.getNumThreads()
+    try:
+        assert st.main(args) == 0
+        plain = capsys.readouterr()
+        assert st.main(args + ["--table"]) == 0
+        with_table = capsys.readouterr()
+    finally:
+        cv2.setNumThreads(cv_threads)
+        st._STATE.clear()
+    report = json.loads((tmp_path / "report.json").read_text())
+    dark = report["experiments"][1]
+    # With the input check of the placeholder the dark pictures do not pass (0.0, class B, see the test above).
+    assert report["input_check"] is None and dark["name"] == "dark_invert" and dark["input_check_pass"]["all"] == 1.0 and dark["class"] in ("A", "C")
+    assert plain.out == "" and plain.err.count(st.NO_INPUT_CHECK) == 1  # said once, with or without the table
+    assert len(with_table.out.splitlines()) == 4 and with_table.err.count(st.NO_INPUT_CHECK) == 1
+
+
+def test_the_run_scores_each_ecg_with_its_own_signal_second_ecg_and_random_generator(tmp_path, made_up_data):
+    """Row i of the saved logits belongs to ECG i of its part: the pictures are drawn again here and scored directly."""
+    model_dir = tmp_path / "model"
+    _load_script("make_dummy_model").build_dummy(model_dir)
+    names, limit = ["baseline", "photocopy", "gain5_pulse", "stacked"], 4
+    cv_threads = cv2.getNumThreads()
+    try:
+        _, arrays = st.run(model_dir, made_up_data, names, limit=limit, workers=1, n_boot=20, log=lambda text: None)
+        meta, session = st.load_model(model_dir)
+        main, second = st.load_main_sample(made_up_data), st.load_second_sample(made_up_data)
+        # (sample, data set, number of the part in the seed of the random changes, ECGs, experiments)
+        parts = [("main", "ptbxl", 0, main["ptbxl"], names), ("main", "chongqing", 1, main["chongqing"], names), ("second", "ptbxl", 2, second["ptbxl"], ["baseline", "gain5_pulse"])]
+        other_signal = 0
+        for sample, dataset, part_number, frame, part_names in parts:
+            store = np.load(made_up_data / dataset / "signals.npy")  # int16 microvolts
+            index = frame["sig_index"].to_numpy()[:limit]
+            for i in range(limit):
+                j = (i + limit // 2) % limit  # the second ECG of the pictures with two ECGs
+                other_signal += int(index[i] != index[j] and "stacked" in part_names)
+                pictures = st.make_pictures(store[index[i]] / np.float32(1000), store[index[j]] / np.float32(1000), i, lambda name: np.random.default_rng([st.SEED, part_number, i, sum(name.encode())]))
+                for name in part_names:
+                    (expected,) = session.run([meta.output_name], {meta.input_name: model_input(pictures[name](), meta.spec).tensor})
+                    saved = arrays[f"{sample}/{dataset}/{name}/logits"]
+                    assert saved.shape == (limit, len(meta.tasks)) and np.allclose(saved[i], expected[0], rtol=0, atol=1e-6), (sample, dataset, name, i)
+        assert other_signal >= 4  # so a run that drew the same ECG twice would be noticed
+    finally:
+        cv2.setNumThreads(cv_threads)
+        st._STATE.clear()
+
+
+def test_two_worker_processes_give_the_numbers_of_one_process(tmp_path, made_up_data):
+    model_dir = tmp_path / "model"
+    _load_script("make_dummy_model").build_dummy(model_dir)
+    common = ["--model-dir", str(model_dir), "--data-dir", str(made_up_data), "--limit", "6", "--only", "photocopy,gain5_pulse,stacked"]
+    cv_threads = cv2.getNumThreads()
+    try:
+        assert st.main(common + ["--workers", "1", "--out", str(tmp_path / "one.json"), "--logits-out", str(tmp_path / "one.npz")]) == 0
+    finally:
+        cv2.setNumThreads(cv_threads)
+        st._STATE.clear()
+    command = [sys.executable, str(ROOT / "scripts" / "stress_test.py"), *common, "--workers", "2", "--out", str(tmp_path / "two.json"), "--logits-out", str(tmp_path / "two.npz")]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=300, cwd=ROOT)
+    assert done.returncode == 0, done.stderr
+    one, two = json.loads((tmp_path / "one.json").read_text()), json.loads((tmp_path / "two.json").read_text())
+    assert one.pop("created_utc") and two.pop("created_utc") and one == two
+    a, b = np.load(tmp_path / "one.npz"), np.load(tmp_path / "two.npz")
+    assert sorted(a.files) == sorted(b.files) and len(a.files) == 2 * (2 * 4 + 2)
+    assert all(np.array_equal(a[k], b[k]) for k in a.files)
+
+
+def _worker_processes(parent: int) -> list[int]:
+    """Process numbers of the worker processes that `parent` started (Linux: read from /proc)."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            fields = (entry / "stat").read_text().rsplit(")", 1)[1].split()  # state, parent process, ...
+            command = (entry / "cmdline").read_bytes()
+        except OSError:  # the process ended while we looked
+            continue
+        if int(fields[1]) == parent and b"spawn_main" in command:
+            found.append(int(entry.name))
+    return found
+
+
+def test_a_killed_worker_ends_the_run_with_one_line(tmp_path, made_up_data):
+    """A worker that is killed (out of memory, for example) must not leave the run waiting for ever."""
+    if not Path("/proc/self/stat").is_file():
+        pytest.skip("needs /proc to find the worker processes")
+    model_dir, out = tmp_path / "model", tmp_path / "report.json"
+    _load_script("make_dummy_model").build_dummy(model_dir)
+    # All ECGs of the made-up data: long enough that the run is not over before the worker is killed.
+    command = [sys.executable, str(ROOT / "scripts" / "stress_test.py"), "--model-dir", str(model_dir), "--data-dir", str(made_up_data), "--out", str(out), "--workers", "2"]
+    run = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=ROOT)
+    workers: list[int] = []
+    try:
+        deadline = time.time() + 120
+        while len(workers) < 2 and run.poll() is None and time.time() < deadline:
+            time.sleep(0.2)
+            workers = _worker_processes(run.pid)
+        assert len(workers) == 2, f"the run did not start two workers (exit code {run.poll()})"
+        os.kill(workers[0], signal.SIGKILL)
+        _, err = run.communicate(timeout=60)  # without the check the run waits here until the timeout
+    finally:
+        if run.poll() is None:
+            run.kill()
+            run.communicate()
+        for pid in workers:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass  # already gone
+    lines = err.strip().splitlines()
+    assert run.returncode == 2 and lines[-1].startswith("error: a worker process ended") and not out.exists(), err
+    assert sum(line.startswith("error:") for line in lines) == 1 and "Traceback" not in err
+
+
 def test_end_to_end_on_the_real_data_with_the_web_model(tmp_path):
     data, model = ROOT / "data" / "processed", ROOT / "web" / "model"
     needed = [data / d / f for d in st.DATASETS for f in ("manifest.csv", "signals.npy")] + [model / "model.onnx", model / "model_meta.json"]
     if not all(p.is_file() for p in needed):
         pytest.skip("needs data/processed (PTB-XL and Chongqing) and web/model")
-    out = tmp_path / "report.json"
-    command = [sys.executable, str(ROOT / "scripts" / "stress_test.py"), "--model-dir", str(model), "--out", str(out), "--limit", "2", "--only", "rot180,gain5_pulse", "--workers", "2", "--table"]
+    out, saved = tmp_path / "report.json", tmp_path / "logits.npz"
+    command = [sys.executable, str(ROOT / "scripts" / "stress_test.py"), "--model-dir", str(model), "--out", str(out), "--logits-out", str(saved), "--limit", "2", "--only", "rot180,gain5_pulse", "--workers", "2", "--table"]
     done = subprocess.run(command, capture_output=True, text=True, timeout=300, cwd=ROOT)
     assert done.returncode == 0, done.stderr
     report = json.loads(out.read_text())
@@ -581,3 +853,18 @@ def test_end_to_end_on_the_real_data_with_the_web_model(tmp_path):
     assert set(report["experiments"][2]["heads"]) >= set(st.SHORT)
     table = done.stdout.splitlines()
     assert len(table) == 5 and table[0].startswith("| Change | Pass % |") and table[2].startswith("| Clean page (reference) |")
+    # The numbers are those of an upload. The clean page of every ECG is drawn here, written as a PNG
+    # file and sent through model_input_from_bytes and onnxruntime: that gives the logits the run saved.
+    if st.file_sha256(model / "model.onnx") != report["model"]["sha256"]:
+        pytest.skip("web/model was replaced while the test ran")
+    meta, session = st.load_model(model)
+    logits, sample = np.load(saved), st.load_main_sample(data)
+    for dataset in st.DATASETS:
+        store = np.load(data / dataset / "signals.npy", mmap_mode="r")  # int16 microvolts
+        for i in range(2):
+            clean = render_page(store[int(sample[dataset]["sig_index"].iloc[i])] / np.float32(1000), RenderParams(), np.random.default_rng(0))
+            for name, picture in (("baseline", clean), ("rot180", clean[::-1, ::-1])):
+                png = io.BytesIO()
+                Image.fromarray(np.ascontiguousarray(picture)).save(png, "PNG")
+                (expected,) = session.run([meta.output_name], {meta.input_name: model_input_from_bytes(png.getvalue(), meta.spec).tensor})
+                assert np.allclose(logits[f"main/{dataset}/{name}/logits"][i], expected[0], rtol=0, atol=1e-4), (dataset, name, i)
