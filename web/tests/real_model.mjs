@@ -26,8 +26,11 @@
  *     "file", "via": "drop" | "paste",
  *     "error": the message the page showed, or null,
  *     "mode": "browser", "input": the input object, "inputHash", "logits": [...],
- *     "predictions": [{"key", "probability", "band"}],
- *     "shown": {"note": "blank" | "notEcg" | "forced" | "", "rows": [{"key", "percent", "band"}]},
+ *     "predictions": [{"key", "probability", "band", "applies"}],
+ *     "shown": {"note": "blank" | "notEcg" | "forced" | "",
+ *               "rows": [{"key", "percent", "band", "applies", "bar", "text"}]},
+ *       "applies" in a row is false when the page draws the row as not shown; "bar" says
+ *       whether the bar is visible, and "text" is the sentence under the bar
  *     "ms": {"prepare", "model"}
  *   }],
  *   "uploads": requests that could carry a picture away (must be empty in browser mode),
@@ -93,7 +96,8 @@ function readResult(page) {
       input: last.input,
       inputHash: last.inputHash,
       logits: Array.from(last.logits ?? []),
-      predictions: (last.response?.predictions ?? []).map((p) => ({ key: p.key, probability: p.probability, band: p.band ?? null })),
+      // "applies": false for a row whose estimate does not apply to this ECG (ecgai/meta.py); null when the field is missing.
+      predictions: (last.response?.predictions ?? []).map((p) => ({ key: p.key, probability: p.probability, band: p.band ?? null, applies: p.applies ?? null })),
       threads: last.threads,
       ms: { prepare: last.timing?.preprocessMs ?? null, model: last.timing?.inferenceMs ?? null },
       shown: {
@@ -102,6 +106,10 @@ function readResult(page) {
           key: li.dataset.key,
           percent: li.querySelector(".row-pct").textContent,
           band: li.querySelector(".chip")?.textContent ?? null,
+          // A row that the page draws as "not shown": no bar, and the text that says why.
+          applies: li.dataset.applies !== "false",
+          bar: li.querySelector(".bar").getClientRects().length > 0,
+          text: li.querySelector(".row-note")?.textContent ?? "",
         })),
       },
     };

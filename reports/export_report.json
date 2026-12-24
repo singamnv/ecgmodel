@@ -1,5 +1,5 @@
 {
-  "checkpoint": "runs/image_cpu_convnext_atto/best.pt",
+  "checkpoint": "runs/image_cpu_convnext_atto/best_refit.pt",
   "model_name": "image_cpu_convnext_atto",
   "epoch": 20,
   "stores": [
@@ -13,12 +13,12 @@
   "limit": null,
   "quality_bar": true,
   "sha256": {
-    "onnx": "fb54b002f805282a927b6ccf59eb05434e274ed652d73dbb4e7fbf1871e0f24e",
-    "meta": "da23f6b728351b390c75d4de9345d49190ddbcdf5663f1c192db96bda2c0f2a5",
-    "checkpoint": "b02486fb6b8d6e32aaa119c1c7a72217bc2d3e9d5bccfd12615467397112825a"
+    "onnx": "0bcc1a4eee4e0521e94fcef89fa4817aa0c44f8aba166c28945d253c736a52b3",
+    "meta": "c00dd90e9c921a8f6f957b76fc8009ba9b21e8c701aa916b43dd21514193752b",
+    "checkpoint": "f06046f3fec1778e5d3d277e2229540f2a1621cf3f58a602cc96ccfbfc2e02ed"
   },
   "onnx": {
-    "max_abs_diff": 8.58306884765625e-06,
+    "max_abs_diff": 2.86102294921875e-05,
     "n_images": 16,
     "opset": 17,
     "ir_version": 8,
@@ -34,7 +34,10 @@
   },
   "summary_is": "summary score: mean of (mean AUROC of trained clinical targets, mean AUROC of trained ECG findings)",
   "thresholds_basis": "one image per ECG (clean or photo, by a fixed hash of the ECG id); counts are ECGs. Share of ECGs that use the photo: val 0.500, test 0.490",
-  "notices": [],
+  "notices": [
+    "input check: only 11.3% of 600 validation pictures of kind two_ecg_stacked are rejected (below 95%); such pictures pass and give wrong estimates",
+    "input check: only 13.8% of 600 validation pictures of kind two_ecg_side_by_side are rejected (below 95%); such pictures pass and give wrong estimates"
+  ],
   "withheld": {},
   "negative_only_sources": {
     "omi": [
@@ -119,8 +122,8 @@
       "b": 0.14988197045865648
     },
     "aux_ecg_page": {
-      "a": 1.7945884277755249,
-      "b": -3.876452649507449
+      "a": 0.8582079297173488,
+      "b": 2.296036082312135
     }
   },
   "thresholds": {
@@ -1045,6 +1048,114 @@
       }
     },
     "aux_ecg_page": null
+  },
+  "low_cut_intervals": {
+    "method": "exact binomial (Clopper-Pearson), two-sided 95%",
+    "basis": "one image per ECG, as the thresholds; counts are ECGs. Validation is the split the cuts were chosen on, test is held out.",
+    "tasks": {
+      "omi": {
+        "val": {
+          "sensitivity_at_low_cut": {
+            "k": 74,
+            "n": 82,
+            "share": 0.9024390243902439,
+            "lo": 0.8167860616005723,
+            "hi": 0.9569311565598961
+          },
+          "low_band_positive_share": {
+            "k": 8,
+            "n": 449,
+            "share": 0.017817371937639197,
+            "lo": 0.007722875768019429,
+            "hi": 0.034804331982571234
+          }
+        },
+        "test": {
+          "sensitivity_at_low_cut": {
+            "k": 84,
+            "n": 87,
+            "share": 0.9655172413793104,
+            "lo": 0.9025191657757377,
+            "hi": 0.9928315802700587
+          },
+          "low_band_positive_share": {
+            "k": 3,
+            "n": 489,
+            "share": 0.006134969325153374,
+            "lo": 0.001266969508190904,
+            "hi": 0.01782352806111706
+          }
+        }
+      },
+      "af_risk_1y": {
+        "val": {
+          "sensitivity_at_low_cut": {
+            "k": 180,
+            "n": 200,
+            "share": 0.9,
+            "lo": 0.8497872121322442,
+            "hi": 0.937840633745934
+          },
+          "low_band_positive_share": {
+            "k": 20,
+            "n": 1509,
+            "share": 0.013253810470510271,
+            "lo": 0.008114059220086017,
+            "hi": 0.020395532568445715
+          }
+        },
+        "test": {
+          "sensitivity_at_low_cut": {
+            "k": 146,
+            "n": 163,
+            "share": 0.8957055214723927,
+            "lo": 0.8382703210394933,
+            "hi": 0.9380606421952523
+          },
+          "low_band_positive_share": {
+            "k": 17,
+            "n": 1567,
+            "share": 0.010848755583918315,
+            "lo": 0.006332145485576788,
+            "hi": 0.0173132518540695
+          }
+        }
+      },
+      "af_risk_5y": {
+        "val": {
+          "sensitivity_at_low_cut": {
+            "k": 197,
+            "n": 218,
+            "share": 0.9036697247706422,
+            "lo": 0.8565214844273963,
+            "hi": 0.9393764551679649
+          },
+          "low_band_positive_share": {
+            "k": 21,
+            "n": 439,
+            "share": 0.04783599088838269,
+            "lo": 0.029851643498562175,
+            "hi": 0.0721951604970599
+          }
+        },
+        "test": {
+          "sensitivity_at_low_cut": {
+            "k": 147,
+            "n": 164,
+            "share": 0.8963414634146342,
+            "lo": 0.8392244726695038,
+            "hi": 0.9384458009148356
+          },
+          "low_band_positive_share": {
+            "k": 17,
+            "n": 441,
+            "share": 0.03854875283446712,
+            "lo": 0.022613622217075944,
+            "hi": 0.061004230524844466
+          }
+        }
+      }
+    }
   },
   "calibration_check": {
     "omi": {
@@ -4351,72 +4462,657 @@
       }
     }
   },
+  "omi_by_acute_mi": {
+    "task": "omi",
+    "cohort": "chongqing",
+    "rendering": "clean",
+    "bands_basis": "one image per ECG, as the thresholds",
+    "how_to_read": "ECGs of the angiography cohort that carry an OMI label. within_acute_mi: AUROC of OMI against the other ECGs with an acute MI diagnosis. against_no_acute_mi: AUROC of OMI against the ECGs without an acute MI diagnosis. A head that mostly tells acute MI from no acute MI scores high on the second and near 0.5 on the first. bands: per OMI band the number of ECGs, of OMI ECGs and of ECGs with any acute MI diagnosis. Intervals resample patients.",
+    "val": {
+      "n": 741,
+      "n_omi": 82,
+      "n_acute_mi": 172,
+      "n_omi_without_acute_mi": 0,
+      "within_acute_mi": {
+        "auroc": 0.6399728997289973,
+        "auroc_lo": 0.550476147836306,
+        "auroc_hi": 0.7190313964755725,
+        "n": 172,
+        "n_pos": 82
+      },
+      "against_no_acute_mi": {
+        "auroc": 0.9113121008187235,
+        "auroc_lo": 0.8790541492787363,
+        "auroc_hi": 0.9368264991518143,
+        "n": 651,
+        "n_pos": 82
+      },
+      "bands": {
+        "low": {
+          "n": 449,
+          "n_omi": 8,
+          "n_acute_mi": 24
+        },
+        "intermediate": {
+          "n": 180,
+          "n_omi": 27,
+          "n_acute_mi": 71
+        },
+        "high": {
+          "n": 112,
+          "n_omi": 47,
+          "n_acute_mi": 77
+        }
+      }
+    },
+    "test": {
+      "n": 793,
+      "n_omi": 87,
+      "n_acute_mi": 190,
+      "n_omi_without_acute_mi": 0,
+      "within_acute_mi": {
+        "auroc": 0.7502510880482088,
+        "auroc_lo": 0.6852963898030505,
+        "auroc_hi": 0.8142579484032887,
+        "n": 190,
+        "n_pos": 87
+      },
+      "against_no_acute_mi": {
+        "auroc": 0.9518499456739292,
+        "auroc_lo": 0.9334969517724895,
+        "auroc_hi": 0.9680696221247582,
+        "n": 690,
+        "n_pos": 87
+      },
+      "bands": {
+        "low": {
+          "n": 489,
+          "n_omi": 3,
+          "n_acute_mi": 30
+        },
+        "intermediate": {
+          "n": 188,
+          "n_omi": 26,
+          "n_acute_mi": 71
+        },
+        "high": {
+          "n": 116,
+          "n_omi": 58,
+          "n_acute_mi": 89
+        }
+      }
+    }
+  },
+  "af_outside_definition": {
+    "how_to_read": "The new AF heads are defined for sinus rhythm ECGs only. This is the share of ECGs labeled with atrial fibrillation or flutter as the current rhythm, and of ECGs labeled paced, that they put in their high band, per rendering. A high band on such an ECG says nothing about later AF.",
+    "val": {
+      "afib_flutter": {
+        "af_risk_1y": {
+          "clean": {
+            "n": 357,
+            "n_high": 343,
+            "high_share": 0.9607843137254902,
+            "median_probability": 0.23278211244887317
+          },
+          "photo": {
+            "n": 357,
+            "n_high": 340,
+            "high_share": 0.9523809523809523,
+            "median_probability": 0.21786333575207173
+          }
+        },
+        "af_risk_5y": {
+          "clean": {
+            "n": 357,
+            "n_high": 344,
+            "high_share": 0.9635854341736695,
+            "median_probability": 0.7298377197615313
+          },
+          "photo": {
+            "n": 357,
+            "n_high": 345,
+            "high_share": 0.9663865546218487,
+            "median_probability": 0.7019076702738962
+          }
+        }
+      },
+      "paced": {
+        "af_risk_1y": {
+          "clean": {
+            "n": 29,
+            "n_high": 28,
+            "high_share": 0.9655172413793104,
+            "median_probability": 0.22802554934448008
+          },
+          "photo": {
+            "n": 29,
+            "n_high": 27,
+            "high_share": 0.9310344827586207,
+            "median_probability": 0.22257064925760542
+          }
+        },
+        "af_risk_5y": {
+          "clean": {
+            "n": 29,
+            "n_high": 28,
+            "high_share": 0.9655172413793104,
+            "median_probability": 0.6448627244149153
+          },
+          "photo": {
+            "n": 29,
+            "n_high": 29,
+            "high_share": 1.0,
+            "median_probability": 0.6328877927831811
+          }
+        }
+      }
+    },
+    "test": {
+      "afib_flutter": {
+        "af_risk_1y": {
+          "clean": {
+            "n": 361,
+            "n_high": 339,
+            "high_share": 0.9390581717451524,
+            "median_probability": 0.22540758711999648
+          },
+          "photo": {
+            "n": 361,
+            "n_high": 336,
+            "high_share": 0.9307479224376731,
+            "median_probability": 0.20907034277545494
+          }
+        },
+        "af_risk_5y": {
+          "clean": {
+            "n": 361,
+            "n_high": 342,
+            "high_share": 0.9473684210526315,
+            "median_probability": 0.7042860676674856
+          },
+          "photo": {
+            "n": 361,
+            "n_high": 339,
+            "high_share": 0.9390581717451524,
+            "median_probability": 0.6931224161701026
+          }
+        }
+      },
+      "paced": {
+        "af_risk_1y": {
+          "clean": {
+            "n": 28,
+            "n_high": 27,
+            "high_share": 0.9642857142857143,
+            "median_probability": 0.2072424651512261
+          },
+          "photo": {
+            "n": 28,
+            "n_high": 24,
+            "high_share": 0.8571428571428571,
+            "median_probability": 0.18142297050393508
+          }
+        },
+        "af_risk_5y": {
+          "clean": {
+            "n": 28,
+            "n_high": 27,
+            "high_share": 0.9642857142857143,
+            "median_probability": 0.5922451416475064
+          },
+          "photo": {
+            "n": 28,
+            "n_high": 24,
+            "high_share": 0.8571428571428571,
+            "median_probability": 0.6109207529490271
+          }
+        }
+      }
+    }
+  },
   "input_check": {
     "task": "aux_ecg_page",
-    "threshold": 0.8465470219791678,
-    "ecg_pass_rate": 0.9978289913159653,
-    "non_ecg_reject_rate": 0.9865,
+    "threshold": 0.9390028226299523,
+    "ecg_pass_rate": 0.9904252950345135,
+    "non_ecg_reject_rate": 0.988,
     "n_ecg": 17964,
     "n_non_ecg": 2000
   },
   "input_check_val": {
-    "ecg_pass_rate": 0.9976752097981402,
-    "non_ecg_reject_rate": 0.992,
+    "ecg_pass_rate": 0.9924586073939669,
+    "non_ecg_reject_rate": 0.9915,
     "n_ecg": 17636,
     "n_non_ecg": 2000
   },
   "input_check_report": {
     "kept": true,
     "message": null,
-    "threshold": 0.8465470219791678,
+    "threshold": 0.9390028226299523,
     "rates_measured_on": "test",
     "block": {
       "task": "aux_ecg_page",
-      "threshold": 0.8465470219791678,
-      "ecg_pass_rate": 0.9978289913159653,
-      "non_ecg_reject_rate": 0.9865,
+      "threshold": 0.9390028226299523,
+      "ecg_pass_rate": 0.9904252950345135,
+      "non_ecg_reject_rate": 0.988,
       "n_ecg": 17964,
       "n_non_ecg": 2000
     },
     "val": {
-      "ecg_pass_rate": 0.9976752097981402,
-      "non_ecg_reject_rate": 0.992,
+      "ecg_pass_rate": 0.9924586073939669,
+      "non_ecg_reject_rate": 0.9915,
       "n_ecg": 17636,
       "n_non_ecg": 2000
     },
     "by_rendering": {
       "val_clean": {
-        "ecg_pass_rate": 0.9984123383987299,
+        "ecg_pass_rate": 0.9953504195962803,
         "non_ecg_reject_rate": 0.99,
         "n_ecg": 8818,
         "n_non_ecg": 1000
       },
       "val_photo": {
-        "ecg_pass_rate": 0.9969380811975505,
-        "non_ecg_reject_rate": 0.994,
+        "ecg_pass_rate": 0.9895667951916535,
+        "non_ecg_reject_rate": 0.993,
         "n_ecg": 8818,
         "n_non_ecg": 1000
       },
       "test_clean": {
-        "ecg_pass_rate": 0.9985526608773102,
-        "non_ecg_reject_rate": 0.989,
+        "ecg_pass_rate": 0.9940993097305723,
+        "non_ecg_reject_rate": 0.99,
         "n_ecg": 8982,
         "n_non_ecg": 1000
       },
       "test_photo": {
-        "ecg_pass_rate": 0.9971053217546203,
-        "non_ecg_reject_rate": 0.984,
+        "ecg_pass_rate": 0.9867512803384547,
+        "non_ecg_reject_rate": 0.986,
         "n_ecg": 8982,
         "n_non_ecg": 1000
       },
       "test_varied": {
-        "ecg_pass_rate": 0.9822979291917168,
-        "non_ecg_reject_rate": 0.985,
+        "ecg_pass_rate": 0.9637051881540859,
+        "non_ecg_reject_rate": 0.986,
         "n_ecg": 8982,
         "n_non_ecg": 1000
       }
     },
-    "varied_test_pass_rate": 0.9822979291917168
+    "varied_test_pass_rate": 0.9637051881540859,
+    "by_kind": {
+      "val": {
+        "non_ecg": {
+          "blank_paper": {
+            "n": 154,
+            "n_rejected": 154,
+            "reject_rate": 1.0
+          },
+          "rhythm_strip": {
+            "n": 258,
+            "n_rejected": 258,
+            "reject_rate": 1.0
+          },
+          "few_leads": {
+            "n": 404,
+            "n_rejected": 387,
+            "reject_rate": 0.9579207920792079
+          },
+          "eeg": {
+            "n": 170,
+            "n_rejected": 170,
+            "reject_rate": 1.0
+          },
+          "slow_wave": {
+            "n": 144,
+            "n_rejected": 144,
+            "reject_rate": 1.0
+          },
+          "text_page": {
+            "n": 130,
+            "n_rejected": 130,
+            "reject_rate": 1.0
+          },
+          "table": {
+            "n": 50,
+            "n_rejected": 50,
+            "reject_rate": 1.0
+          },
+          "lab_report": {
+            "n": 102,
+            "n_rejected": 102,
+            "reject_rate": 1.0
+          },
+          "line_chart": {
+            "n": 142,
+            "n_rejected": 142,
+            "reject_rate": 1.0
+          },
+          "bar_chart": {
+            "n": 54,
+            "n_rejected": 54,
+            "reject_rate": 1.0
+          },
+          "scatter_plot": {
+            "n": 62,
+            "n_rejected": 62,
+            "reject_rate": 1.0
+          },
+          "color_field": {
+            "n": 104,
+            "n_rejected": 104,
+            "reject_rate": 1.0
+          },
+          "gradient": {
+            "n": 26,
+            "n_rejected": 26,
+            "reject_rate": 1.0
+          },
+          "blobs": {
+            "n": 58,
+            "n_rejected": 58,
+            "reject_rate": 1.0
+          },
+          "texture": {
+            "n": 36,
+            "n_rejected": 36,
+            "reject_rate": 1.0
+          },
+          "noise": {
+            "n": 34,
+            "n_rejected": 34,
+            "reject_rate": 1.0
+          },
+          "medical_image": {
+            "n": 72,
+            "n_rejected": 72,
+            "reject_rate": 1.0
+          }
+        },
+        "non_ecg_all": {
+          "n": 2000,
+          "n_rejected": 1983,
+          "reject_rate": 0.9915
+        },
+        "turned": {
+          "turned_90": {
+            "n": 600,
+            "n_rejected": 600,
+            "reject_rate": 1.0,
+            "by_rendering": {
+              "clean": {
+                "n": 300,
+                "n_rejected": 300,
+                "reject_rate": 1.0
+              },
+              "photo": {
+                "n": 300,
+                "n_rejected": 300,
+                "reject_rate": 1.0
+              }
+            }
+          },
+          "turned_180": {
+            "n": 600,
+            "n_rejected": 598,
+            "reject_rate": 0.9966666666666667,
+            "by_rendering": {
+              "clean": {
+                "n": 300,
+                "n_rejected": 300,
+                "reject_rate": 1.0
+              },
+              "photo": {
+                "n": 300,
+                "n_rejected": 298,
+                "reject_rate": 0.9933333333333333
+              }
+            }
+          },
+          "turned_270": {
+            "n": 600,
+            "n_rejected": 600,
+            "reject_rate": 1.0,
+            "by_rendering": {
+              "clean": {
+                "n": 300,
+                "n_rejected": 300,
+                "reject_rate": 1.0
+              },
+              "photo": {
+                "n": 300,
+                "n_rejected": 300,
+                "reject_rate": 1.0
+              }
+            }
+          }
+        },
+        "two_ecg": {
+          "two_ecg_stacked": {
+            "n": 600,
+            "n_rejected": 68,
+            "reject_rate": 0.11333333333333333,
+            "by_rendering": {
+              "clean": {
+                "n": 300,
+                "n_rejected": 0,
+                "reject_rate": 0.0
+              },
+              "photo": {
+                "n": 300,
+                "n_rejected": 68,
+                "reject_rate": 0.22666666666666666
+              }
+            }
+          },
+          "two_ecg_side_by_side": {
+            "n": 600,
+            "n_rejected": 83,
+            "reject_rate": 0.13833333333333334,
+            "by_rendering": {
+              "clean": {
+                "n": 300,
+                "n_rejected": 2,
+                "reject_rate": 0.006666666666666667
+              },
+              "photo": {
+                "n": 300,
+                "n_rejected": 81,
+                "reject_rate": 0.27
+              }
+            }
+          }
+        }
+      },
+      "test": {
+        "non_ecg": {
+          "blank_paper": {
+            "n": 150,
+            "n_rejected": 150,
+            "reject_rate": 1.0
+          },
+          "rhythm_strip": {
+            "n": 262,
+            "n_rejected": 262,
+            "reject_rate": 1.0
+          },
+          "few_leads": {
+            "n": 464,
+            "n_rejected": 440,
+            "reject_rate": 0.9482758620689655
+          },
+          "eeg": {
+            "n": 152,
+            "n_rejected": 152,
+            "reject_rate": 1.0
+          },
+          "slow_wave": {
+            "n": 134,
+            "n_rejected": 134,
+            "reject_rate": 1.0
+          },
+          "text_page": {
+            "n": 110,
+            "n_rejected": 110,
+            "reject_rate": 1.0
+          },
+          "table": {
+            "n": 92,
+            "n_rejected": 92,
+            "reject_rate": 1.0
+          },
+          "lab_report": {
+            "n": 74,
+            "n_rejected": 74,
+            "reject_rate": 1.0
+          },
+          "line_chart": {
+            "n": 136,
+            "n_rejected": 136,
+            "reject_rate": 1.0
+          },
+          "bar_chart": {
+            "n": 44,
+            "n_rejected": 44,
+            "reject_rate": 1.0
+          },
+          "scatter_plot": {
+            "n": 54,
+            "n_rejected": 54,
+            "reject_rate": 1.0
+          },
+          "color_field": {
+            "n": 66,
+            "n_rejected": 66,
+            "reject_rate": 1.0
+          },
+          "gradient": {
+            "n": 40,
+            "n_rejected": 40,
+            "reject_rate": 1.0
+          },
+          "blobs": {
+            "n": 56,
+            "n_rejected": 56,
+            "reject_rate": 1.0
+          },
+          "texture": {
+            "n": 44,
+            "n_rejected": 44,
+            "reject_rate": 1.0
+          },
+          "noise": {
+            "n": 36,
+            "n_rejected": 36,
+            "reject_rate": 1.0
+          },
+          "medical_image": {
+            "n": 86,
+            "n_rejected": 86,
+            "reject_rate": 1.0
+          }
+        },
+        "non_ecg_all": {
+          "n": 2000,
+          "n_rejected": 1976,
+          "reject_rate": 0.988
+        },
+        "turned": {
+          "turned_90": {
+            "n": 600,
+            "n_rejected": 600,
+            "reject_rate": 1.0,
+            "by_rendering": {
+              "clean": {
+                "n": 300,
+                "n_rejected": 300,
+                "reject_rate": 1.0
+              },
+              "photo": {
+                "n": 300,
+                "n_rejected": 300,
+                "reject_rate": 1.0
+              }
+            }
+          },
+          "turned_180": {
+            "n": 600,
+            "n_rejected": 598,
+            "reject_rate": 0.9966666666666667,
+            "by_rendering": {
+              "clean": {
+                "n": 300,
+                "n_rejected": 300,
+                "reject_rate": 1.0
+              },
+              "photo": {
+                "n": 300,
+                "n_rejected": 298,
+                "reject_rate": 0.9933333333333333
+              }
+            }
+          },
+          "turned_270": {
+            "n": 600,
+            "n_rejected": 600,
+            "reject_rate": 1.0,
+            "by_rendering": {
+              "clean": {
+                "n": 300,
+                "n_rejected": 300,
+                "reject_rate": 1.0
+              },
+              "photo": {
+                "n": 300,
+                "n_rejected": 300,
+                "reject_rate": 1.0
+              }
+            }
+          }
+        },
+        "two_ecg": {
+          "two_ecg_stacked": {
+            "n": 600,
+            "n_rejected": 76,
+            "reject_rate": 0.12666666666666668,
+            "by_rendering": {
+              "clean": {
+                "n": 300,
+                "n_rejected": 2,
+                "reject_rate": 0.006666666666666667
+              },
+              "photo": {
+                "n": 300,
+                "n_rejected": 74,
+                "reject_rate": 0.24666666666666667
+              }
+            }
+          },
+          "two_ecg_side_by_side": {
+            "n": 600,
+            "n_rejected": 87,
+            "reject_rate": 0.145,
+            "by_rendering": {
+              "clean": {
+                "n": 300,
+                "n_rejected": 7,
+                "reject_rate": 0.023333333333333334
+              },
+              "photo": {
+                "n": 300,
+                "n_rejected": 80,
+                "reject_rate": 0.26666666666666666
+              }
+            }
+          }
+        }
+      },
+      "n_ecgs_turned_and_two_ecg": {
+        "val": 300,
+        "test": 300
+      },
+      "renderings": [
+        "clean",
+        "photo"
+      ],
+      "how_to_read": "Share of pictures below the input check threshold, per kind, on rendered pictures only. non_ecg: the generated non-ECG images behind non_ecg_reject_rate, by kind (ecgai.render.NON_ECG_KINDS), clean and photo rendering pooled. turned: the evaluation page of an ECG turned clockwise by 90, 180 or 270 degrees. two_ecg: two ECG pages in one picture, one above the other or side by side. Turned pages and two-ECG pictures come from n_ecgs_turned_and_two_ecg ECGs per split, each as a clean page and as a simulated photo. The threshold was chosen on validation knowing the turned validation pages; the test numbers are held out."
+    }
   },
   "val": {
     "val_clean": {
@@ -4613,8 +5309,8 @@
         "auroc_hi": 0.8280294023389896
       },
       "aux_ecg_page": {
-        "auroc": 0.9999321841687457,
-        "auprc": 0.9999922805132891,
+        "auroc": 0.9996740757541392,
+        "auprc": 0.9999619799050548,
         "n": 9818,
         "n_pos": 8818,
         "auroc_lo": null,
@@ -4815,8 +5511,8 @@
         "auroc_hi": 0.8250472749123283
       },
       "aux_ecg_page": {
-        "auroc": 0.9998406668178725,
-        "auprc": 0.9999815083763626,
+        "auroc": 0.9995717849852574,
+        "auprc": 0.999949833009892,
         "n": 9818,
         "n_pos": 8818,
         "auroc_lo": null,
@@ -5019,8 +5715,8 @@
         "auroc_hi": 0.8343255502980423
       },
       "aux_ecg_page": {
-        "auroc": 0.999709196170118,
-        "auprc": 0.9999646028099806,
+        "auroc": 0.9996478512580717,
+        "auprc": 0.9999596482536636,
         "n": 9982,
         "n_pos": 8982,
         "auroc_lo": null,
@@ -5221,8 +5917,8 @@
         "auroc_hi": 0.8274621302634166
       },
       "aux_ecg_page": {
-        "auroc": 0.999560788243153,
-        "auprc": 0.9999483261412294,
+        "auroc": 0.9990613449120465,
+        "auprc": 0.9998859939627991,
         "n": 9982,
         "n_pos": 8982,
         "auroc_lo": null,
@@ -5423,8 +6119,8 @@
         "auroc_hi": 0.8103649387061035
       },
       "aux_ecg_page": {
-        "auroc": 0.9979717212202182,
-        "auprc": 0.9997432651298593,
+        "auroc": 0.9978427967045203,
+        "auprc": 0.9997184299001882,
         "n": 9982,
         "n_pos": 8982,
         "auroc_lo": null,
@@ -6082,16 +6778,98 @@
           "presumptive negatives are separated from the reference"
         ],
         "how_to_read": "PTB-XL rows here have no OMI label and are not part of OMI metrics, calibration or thresholds. If the head reads the ECG, PTB-XL acute MI pattern rows score clearly above the Chongqing negatives (auroc_vs_reference well above 0.5, a visible share in the high band) and PTB-XL presumptive negatives score about like the Chongqing negatives. If the head learned that PTB-XL means negative, both PTB-XL groups sit in the low band whatever the ECG shows. Some difference is real: Chongqing negatives are patients referred for angiography, PTB-XL presumptive negatives are mostly routine ECGs."
+      },
+      "omi_test": {
+        "task": "omi",
+        "split": "test",
+        "probe_dataset": "ptbxl",
+        "reference_dataset": "chongqing",
+        "groups": {
+          "ptbxl_presumptive_negative": {
+            "n": 1493,
+            "median_probability": 0.005660343675970437,
+            "band_share": {
+              "low": 0.9517749497655726,
+              "intermediate": 0.046215673141326186,
+              "high": 0.0020093770931011385
+            },
+            "auroc_vs_reference": 0.24029702350345047
+          },
+          "ptbxl_acute_mi_pattern": {
+            "n": 14,
+            "median_probability": 0.23471290379448967,
+            "band_share": {
+              "low": 0.21428571428571427,
+              "intermediate": 0.2857142857142857,
+              "high": 0.5
+            },
+            "auroc_vs_reference": 0.8339740995548361
+          },
+          "reference_negative": {
+            "n": 706,
+            "median_probability": 0.022418600980248102,
+            "band_share": {
+              "low": 0.7025495750708215,
+              "intermediate": 0.21671388101983002,
+              "high": 0.08073654390934844
+            }
+          }
+        },
+        "flags": [
+          "presumptive negatives are separated from the reference"
+        ],
+        "how_to_read": "PTB-XL rows here have no OMI label and are not part of OMI metrics, calibration or thresholds. If the head reads the ECG, PTB-XL acute MI pattern rows score clearly above the Chongqing negatives (auroc_vs_reference well above 0.5, a visible share in the high band) and PTB-XL presumptive negatives score about like the Chongqing negatives. If the head learned that PTB-XL means negative, both PTB-XL groups sit in the low band whatever the ECG shows. Some difference is real: Chongqing negatives are patients referred for angiography, PTB-XL presumptive negatives are mostly routine ECGs."
+      },
+      "omi_photo_test": {
+        "task": "omi",
+        "split": "test",
+        "probe_dataset": "ptbxl",
+        "reference_dataset": "chongqing",
+        "groups": {
+          "ptbxl_presumptive_negative": {
+            "n": 1493,
+            "median_probability": 0.005893157632913251,
+            "band_share": {
+              "low": 0.9363697253851306,
+              "intermediate": 0.061620897521768254,
+              "high": 0.0020093770931011385
+            },
+            "auroc_vs_reference": 0.24569236227987454
+          },
+          "ptbxl_acute_mi_pattern": {
+            "n": 14,
+            "median_probability": 0.24091555196907405,
+            "band_share": {
+              "low": 0.21428571428571427,
+              "intermediate": 0.2857142857142857,
+              "high": 0.5
+            },
+            "auroc_vs_reference": 0.8186968838526912
+          },
+          "reference_negative": {
+            "n": 706,
+            "median_probability": 0.02864595557781207,
+            "band_share": {
+              "low": 0.6628895184135978,
+              "intermediate": 0.24079320113314448,
+              "high": 0.09631728045325778
+            }
+          }
+        },
+        "flags": [
+          "presumptive negatives are separated from the reference"
+        ],
+        "how_to_read": "PTB-XL rows here have no OMI label and are not part of OMI metrics, calibration or thresholds. If the head reads the ECG, PTB-XL acute MI pattern rows score clearly above the Chongqing negatives (auroc_vs_reference well above 0.5, a visible share in the high band) and PTB-XL presumptive negatives score about like the Chongqing negatives. If the head learned that PTB-XL means negative, both PTB-XL groups sit in the low band whatever the ECG shows. Some difference is real: Chongqing negatives are patients referred for angiography, PTB-XL presumptive negatives are mostly routine ECGs."
       }
     },
     "rendering": "clean"
   },
   "probes_note": null,
-  "seconds": 2002.4530290050025,
+  "seconds": 3407.439367726998,
   "files": {
-    "onnx": "runs/image_cpu_convnext_atto/export/model.onnx",
-    "meta": "runs/image_cpu_convnext_atto/export/model_meta.json",
-    "report": "runs/image_cpu_convnext_atto/export/export_report.json",
+    "onnx": "runs/image_cpu_convnext_atto/export_refit/model.onnx",
+    "meta": "runs/image_cpu_convnext_atto/export_refit/model_meta.json",
+    "report": "runs/image_cpu_convnext_atto/export_refit/export_report.json",
     "logits": "runs/image_cpu_convnext_atto/export_logits.npz"
   }
 }

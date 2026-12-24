@@ -81,6 +81,26 @@ Result object (ModelMeta.predict_response, and predictResponse in web/meta.js)
       usable    not blank and ecg_page is not false
     When usable is false the predictions are still listed, but they describe an image the model
     was not built for. Clients must check "usable" before they show or use any prediction.
+    One entry of "predictions":
+      {"key", "name", "group", "kind", "description", "probability": float,
+       "band": "low" | "intermediate" | "high" | null, "applies": bool,
+       "applies_note": str (only when applies is false),
+       "metrics", "thresholds", "train_sources"}
+
+Estimates that do not apply to the ECG ("applies", the single definition is sinus_only_rule_fires)
+    The heads in SINUS_ONLY_TASKS (new atrial fibrillation within 1 and 5 years) are defined
+    only for ECGs in sinus rhythm without pacing. On an ECG that is in atrial fibrillation or
+    paced they return the high band in more than 9 of 10 cases, and that output means nothing.
+    Rule: when, in the same result, a head in RHYTHM_GATE_TASKS (atrial fibrillation or flutter
+    now, paced rhythm) is in its "high" band, every head in SINUS_ONLY_TASKS gets
+    "applies": false and "applies_note": APPLIES_NOTE. Its "probability" and "band" stay in
+    the result as the model returned them, but clients must not show or use them. Every other
+    entry has "applies": true and no "applies_note".
+    A gate head that is not trained, or that has no thresholds (band null), never fires the rule.
+    The rule reads the bands only, so it is the same for an image that is not usable.
+    "applies": true does not confirm sinus rhythm. The rule uses the model's own rhythm heads:
+    an ECG in atrial fibrillation or with pacing that neither head puts in its high band keeps
+    "applies": true, and a sinus rhythm ECG loses the estimates when a head is high by mistake.
 """
 from __future__ import annotations
 
@@ -104,6 +124,17 @@ DISCLAIMER = (
     "Research and education use only. Not a medical device and not cleared by any regulator. "
     "Outputs are statistical estimates from an experimental model trained on public datasets and "
     "must not be used to diagnose, treat, or triage patients."
+)
+
+# Estimates that are defined only for ECGs in sinus rhythm without pacing, and the heads that
+# tell that the ECG is not one (module docstring, "Estimates that do not apply to the ECG").
+# web/meta.js holds the same three values; tests/test_serve.py and
+# web/tests/preprocess_parity.mjs compare the two files.
+SINUS_ONLY_TASKS = ("af_risk_1y", "af_risk_5y")
+RHYTHM_GATE_TASKS = ("afib_flutter", "paced")
+APPLIES_NOTE = (
+    "This estimate is defined only for sinus rhythm ECGs. "
+    "The model flags this ECG for atrial fibrillation, flutter, or paced rhythm."
 )
 
 
@@ -400,29 +431,37 @@ class ModelMeta:
         """The JSON-serializable result object shared by the Python API and the browser app.
 
         blank is ecgai.preprocess.is_blank for the image the logits came from (ModelInput.blank).
+        Every prediction carries "applies" (module docstring): false for the new AF estimates
+        when a rhythm head reads the ECG as atrial fibrillation, flutter or paced rhythm.
         """
         probs = self.probabilities(logits)
-        predictions, unavailable = [], []
+        shown, unavailable = [], []
         for i, t in enumerate(self.tasks):
             if t.group == "aux" or t.key == INPUT_CHECK_TASK:
                 continue
             if not t.trained:
                 unavailable.append({"key": t.key, "name": t.name, "group": t.group, "description": t.description})
                 continue
-            predictions.append(
-                {
-                    "key": t.key,
-                    "name": t.name,
-                    "group": t.group,
-                    "kind": t.kind,
-                    "description": t.description,
-                    "probability": float(probs[i]),
-                    "band": risk_band(float(probs[i]), t.thresholds),
-                    "metrics": t.metrics,
-                    "thresholds": t.thresholds,
-                    "train_sources": t.train_sources,
-                }
-            )
+            shown.append((t, float(probs[i]), risk_band(float(probs[i]), t.thresholds)))
+        # The new AF estimates do not apply to an ECG that a rhythm head reads as AF, flutter or paced.
+        gate = sinus_only_rule_fires([{"key": t.key, "band": band} for t, _, band in shown])
+        predictions = []
+        for t, probability, band in shown:
+            applies = not (gate and t.key in SINUS_ONLY_TASKS)
+            entry = {
+                "key": t.key,
+                "name": t.name,
+                "group": t.group,
+                "kind": t.kind,
+                "description": t.description,
+                "probability": probability,
+                "band": band,
+                "applies": applies,
+            }
+            if not applies:
+                entry["applies_note"] = APPLIES_NOTE
+            entry.update({"metrics": t.metrics, "thresholds": t.thresholds, "train_sources": t.train_sources})
+            predictions.append(entry)
         return {
             "model": {"name": self.model_name, "created_utc": self.created_utc, "backbone": self.backbone},
             "input": self.input_status(probs, blank),
@@ -438,6 +477,17 @@ _META_KEYS = tuple(f.name for f in fields(ModelMeta))
 _META_REQUIRED = tuple(f.name for f in fields(ModelMeta) if f.default is MISSING and f.default_factory is MISSING) + ("schema_version",)
 _TASK_KEYS = tuple(f.name for f in fields(TaskMeta))
 _TASK_REQUIRED = tuple(f.name for f in fields(TaskMeta) if f.default is MISSING and f.default_factory is MISSING)
+
+
+def sinus_only_rule_fires(predictions: list[dict]) -> bool:
+    """True when the estimates in SINUS_ONLY_TASKS do not apply to this result.
+
+    predictions: entries with "key" and "band" (the predictions of one result object).
+    The rule fires when a head in RHYTHM_GATE_TASKS is in its "high" band. A gate head that is
+    missing (not trained) or has band None (no thresholds) does not fire it.
+    sinusOnlyRuleFires in web/meta.js does the same.
+    """
+    return any(p.get("key") in RHYTHM_GATE_TASKS and p.get("band") == "high" for p in predictions)
 
 
 def risk_band(p: float | None, thresholds: dict | None) -> str | None:

@@ -1,6 +1,6 @@
 """Reference outputs from ecgai/preprocess.py and ecgai/meta.py for the JavaScript parity tests.
 
-Run from the repository root with the project interpreter. Three subcommands:
+Run from the repository root with the project interpreter. Four subcommands:
 
     .venv/bin/python web/tests/reference.py cases --out DIR [--seed 0] [--count 120]
         Random and hand-picked inputs with the Python results, read by preprocess_parity.mjs.
@@ -18,7 +18,13 @@ Run from the repository root with the project interpreter. Three subcommands:
         A copy of the placeholder model.onnx that returns NaN for its first task, for the test
         of the error message in e2e.mjs (it changes the tensor "head.bias").
 
-All three work on the PLACEHOLDER model of scripts/make_dummy_model.py and never read
+    .venv/bin/python web/tests/reference.py sinus-rule --out DIR
+        One model folder per case of sinus_rule_metas() (DIR/<case>/model.onnx and
+        model_meta.json) and DIR/cases.json with {"<case>": {"fires": bool}}: the placeholder
+        model with metadata in which the rule "the new AF estimates apply only to sinus rhythm
+        ECGs" fires or does not fire, whatever the picture. Read by e2e.mjs.
+
+All four work on the PLACEHOLDER model of scripts/make_dummy_model.py and never read
 web/model/, so the tests give the same result whatever model is shipped there. Every
 subcommand takes --model-dir DIR, a directory that scripts/make_dummy_model.py --out DIR
 has written. Without it the placeholder is generated into a temporary directory.
@@ -47,7 +53,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import exif_variants  # noqa: E402
-from ecgai.meta import ModelMeta, risk_band, sigmoid  # noqa: E402
+from ecgai.meta import APPLIES_NOTE, RHYTHM_GATE_TASKS, SINUS_ONLY_TASKS, ModelMeta, risk_band, sigmoid  # noqa: E402
 from ecgai.preprocess import (  # noqa: E402
     ROTATIONS,
     PreprocessSpec,
@@ -365,6 +371,95 @@ def _png_with_exif(gray: np.ndarray, orientation: int, late: bool = False) -> by
     return head + (idat + exif_chunk if late else exif_chunk + idat) + _chunk(b"IEND", b"")
 
 
+# The cases of sinus_rule_metas(): what the two gate heads are set to, and whether the rule fires.
+# "high", "intermediate" and "low" are bands of a gate head with thresholds; "no_bands" is a
+# trained gate head without thresholds, and "untrained" a gate head that is not trained.
+SINUS_RULE_CASES = {
+    "afib": {"afib_flutter": "high", "paced": "low", "fires": True},
+    "paced": {"afib_flutter": "low", "paced": "high", "fires": True},
+    "sinus": {"afib_flutter": "low", "paced": "low", "fires": False},
+    "intermediate": {"afib_flutter": "intermediate", "paced": "intermediate", "fires": False},
+    "no_bands": {"afib_flutter": "no_bands", "paced": "no_bands", "fires": False},
+    "untrained": {"afib_flutter": "untrained", "paced": "untrained", "fires": False},
+}
+# Platt offsets b that put a head with the borrowed cuts (about 0.09 and 0.56) into a band when
+# the slope a is 0: sigmoid(5) = 0.993, sigmoid(-1) = 0.269, sigmoid(-5) = 0.007.
+_GATE_OFFSET = {"high": 5.0, "intermediate": -1.0, "low": -5.0, "no_bands": 5.0}
+
+
+def sinus_rule_metas(raw: dict) -> dict[str, dict]:
+    """Changed copies of the placeholder metadata for the rule about sinus rhythm ECGs.
+
+    raw: the content of the placeholder model_meta.json. In it the two AF risk heads
+    (SINUS_ONLY_TASKS) are not trained and afib_flutter has no thresholds, so the rule of
+    ecgai.meta.sinus_only_rule_fires can never fire. Every copy marks the AF risk heads as
+    trained, with metrics and thresholds borrowed from the head "paced", and sets the gate
+    heads (RHYTHM_GATE_TASKS) as SINUS_RULE_CASES says. A gate head gets the Platt slope a = 0,
+    so its probability is the constant sigmoid(b) and its band does not depend on the picture
+    or on the random weights of the placeholder. The first AF risk head is fixed in its high
+    band the same way (a summary of the result would name it if it were not left out); the
+    second one keeps the output of the model.
+    Returns {case name: {"fires": bool, "meta": dict}}.
+    """
+    donor = next(t for t in raw["tasks"] if t["key"] == "paced")
+    assert donor["trained"] and donor["thresholds"], "the placeholder head 'paced' has no thresholds to borrow"
+    out = {}
+    for name, case in SINUS_RULE_CASES.items():
+        meta = copy.deepcopy(raw)
+        for t in meta["tasks"]:
+            if t["key"] in SINUS_ONLY_TASKS:
+                t.update(
+                    trained=True,
+                    calibration={"a": 0.0, "b": _GATE_OFFSET["high"]} if t["key"] == SINUS_ONLY_TASKS[0] else {"a": 1.0, "b": 0.0},
+                    metrics=copy.deepcopy(donor["metrics"]),
+                    thresholds=copy.deepcopy(donor["thresholds"]),
+                    train_sources=list(donor["train_sources"]),
+                )
+            elif t["key"] in RHYTHM_GATE_TASKS:
+                state = case[t["key"]]
+                if state == "untrained":
+                    t.update(trained=False, calibration=None, metrics=None, thresholds=None, train_sources=[])
+                    continue
+                t.update(
+                    trained=True,
+                    calibration={"a": 0.0, "b": _GATE_OFFSET[state]},
+                    metrics=copy.deepcopy(donor["metrics"]),
+                    thresholds=None if state == "no_bands" else copy.deepcopy(donor["thresholds"]),
+                    train_sources=list(donor["train_sources"]),
+                )
+        ModelMeta.from_dict(meta)  # the changed metadata must still be valid
+        out[name] = {"fires": case["fires"], "meta": meta}
+    return out
+
+
+def _sinus_rule_cases(raw: dict, rng: np.random.Generator) -> dict:
+    """The constants of the rule and predict_response for every case of sinus_rule_metas().
+
+    Returns {"tasks", "gates", "note", "cases": [{"name", "fires", "meta", "logits", "blank",
+    "response"}]}. preprocess_parity.mjs compares the constants with web/meta.js and the
+    responses with predictResponse.
+    """
+    page = next((i for i, t in enumerate(raw["tasks"]) if t["key"] == INPUT_CHECK_TASK), None)
+    cases = []
+    for name, case in sinus_rule_metas(raw).items():
+        meta = ModelMeta.from_dict(case["meta"])
+        # The input check passing and failing: the rule reads the bands only, so it is the same.
+        for page_logit in (4.0, -4.0):
+            logits = (rng.standard_normal(len(meta.tasks)) * 2.0).astype(np.float32)
+            if page is not None:
+                logits[page] = page_logit
+            response = meta.predict_response(logits, blank=False)
+            rows = {p["key"]: p for p in response["predictions"]}
+            for key in SINUS_ONLY_TASKS:  # the cases must say what their names promise
+                assert rows[key]["applies"] is (not case["fires"]), (name, key)
+                assert (rows[key].get("applies_note") == APPLIES_NOTE) is case["fires"], (name, key)
+            assert all(p["applies"] for p in response["predictions"] if p["key"] not in SINUS_ONLY_TASKS), name
+            cases.append(
+                {"name": name, "fires": case["fires"], "meta": case["meta"], "logits": [float(v) for v in logits], "blank": False, "response": response}
+            )
+    return {"tasks": list(SINUS_ONLY_TASKS), "gates": list(RHYTHM_GATE_TASKS), "note": APPLIES_NOTE, "cases": cases}
+
+
 def write_cases(out: Path, seed: int, count: int, model_dir: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
@@ -507,6 +602,8 @@ def write_cases(out: Path, seed: int, count: int, model_dir: Path) -> None:
                 {"logits": [float(v) for v in logits], "blank": blank_flag, "response": meta.predict_response(logits, blank=blank_flag)}
             )
     validation = _validation_cases(json.loads(meta_path.read_text()))
+    # Its own seeded generator, so that the cases above stay the same.
+    sinus_rule = _sinus_rule_cases(json.loads(meta_path.read_text()), np.random.default_rng([seed, 23]))
 
     (out / "cases.json").write_text(
         json.dumps(
@@ -521,6 +618,7 @@ def write_cases(out: Path, seed: int, count: int, model_dir: Path) -> None:
                 "bands_malformed": _malformed_band_cases(),
                 "sigmoid": sigmoids,
                 "responses": responses,
+                "sinus_rule": sinus_rule,
                 "validation": validation,
             },
             allow_nan=False,
@@ -607,6 +705,24 @@ def write_nan_model(out: Path, model_dir: Path) -> None:
     onnx.save(model, out)
 
 
+def write_sinus_rule_models(out: Path, model_dir: Path) -> None:
+    """One model folder per case of sinus_rule_metas(): out/<case>/model.onnx and model_meta.json.
+
+    model.onnx is the placeholder of model_dir, unchanged; only the metadata differs.
+    out/cases.json lists {"<case>": {"fires": bool}}.
+    """
+    raw = json.loads((model_dir / "model_meta.json").read_text())
+    out.mkdir(parents=True, exist_ok=True)
+    listing = {}
+    for name, case in sinus_rule_metas(raw).items():
+        folder = out / name
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "model.onnx").write_bytes((model_dir / "model.onnx").read_bytes())
+        (folder / "model_meta.json").write_text(json.dumps(case["meta"], indent=2, allow_nan=False))
+        listing[name] = {"fires": case["fires"]}
+    (out / "cases.json").write_text(json.dumps(listing))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -620,7 +736,9 @@ def main() -> None:
     p_gray.add_argument("images", type=Path, nargs="+")
     p_nan = sub.add_parser("nan-model")
     p_nan.add_argument("--out", type=Path, required=True)
-    for p in (p_cases, p_gray, p_nan):
+    p_rule = sub.add_parser("sinus-rule")
+    p_rule.add_argument("--out", type=Path, required=True)
+    for p in (p_cases, p_gray, p_nan, p_rule):
         p.add_argument(
             "--model-dir",
             type=Path,
@@ -633,6 +751,8 @@ def main() -> None:
             write_cases(args.out, args.seed, args.count, model_dir)
         elif args.command == "gray":
             write_gray(args.out, args.images, args.rotate, model_dir)
+        elif args.command == "sinus-rule":
+            write_sinus_rule_models(args.out, model_dir)
         else:
             write_nan_model(args.out, model_dir)
 

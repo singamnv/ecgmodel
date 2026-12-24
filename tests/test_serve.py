@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import ecgai.serve.app as serve_app
-from ecgai.meta import SCHEMA_VERSION, ModelMeta, risk_band
+from ecgai.meta import APPLIES_NOTE, RHYTHM_GATE_TASKS, SCHEMA_VERSION, SINUS_ONLY_TASKS, ModelMeta, risk_band, sinus_only_rule_fires
 from ecgai.preprocess import BMP16_ERROR, PreprocessSpec, model_input_from_bytes, preprocess_bytes
 from ecgai.serve import create_app
 from ecgai.serve.app import BUSY_ERROR, MAX_PIXELS, MAX_UPLOAD_BYTES, NON_FINITE_ERROR, ROTATE_ERROR, fnv1a_32
@@ -503,6 +503,150 @@ def test_predict_response_shape(client, meta):
         assert p["band"] in (None, "low", "intermediate", "high")
         assert (p["band"] is None) == (p["thresholds"] is None)
         assert p["band"] == risk_band(p["probability"], p["thresholds"])
+        # In the placeholder the AF risk heads are not trained, so every listed estimate applies.
+        assert list(p) == ["key", "name", "group", "kind", "description", "probability", "band", "applies", "metrics", "thresholds", "train_sources"]
+        assert p["applies"] is True
+
+
+def _sinus_rule_meta(raw: dict, afib_flutter: str, paced: str) -> dict:
+    """The placeholder metadata with the AF risk heads trained and the two rhythm heads set.
+
+    raw: content of the placeholder model_meta.json. afib_flutter and paced say what the gate
+    head is: "high", "intermediate" or "low" (a head with thresholds whose probability is fixed
+    in that band), "no_bands" (trained, high probability, no thresholds) or "untrained".
+    A gate head gets the Platt slope 0, so its probability is sigmoid(b) for every picture:
+    0.993, 0.269 and 0.007 against the borrowed cuts of about 0.09 and 0.56.
+    """
+    meta = json.loads(json.dumps(raw))
+    donor = next(t for t in raw["tasks"] if t["key"] == "paced")
+    offsets = {"high": 5.0, "intermediate": -1.0, "low": -5.0, "no_bands": 5.0}
+    states = {"afib_flutter": afib_flutter, "paced": paced}
+    for t in meta["tasks"]:
+        if t["key"] in SINUS_ONLY_TASKS:
+            t.update(trained=True, calibration={"a": 1.0, "b": 0.0}, metrics=donor["metrics"], thresholds=donor["thresholds"], train_sources=donor["train_sources"])
+        elif t["key"] in states and states[t["key"]] == "untrained":
+            t.update(trained=False, calibration=None, metrics=None, thresholds=None, train_sources=[])
+        elif t["key"] in states:
+            state = states[t["key"]]
+            t.update(
+                trained=True,
+                calibration={"a": 0.0, "b": offsets[state]},
+                metrics=donor["metrics"],
+                thresholds=None if state == "no_bands" else donor["thresholds"],
+                train_sources=donor["train_sources"],
+            )
+    return meta
+
+
+def test_sinus_only_constants_are_the_same_in_python_and_javascript():
+    """One place per language: ecgai/meta.py and web/meta.js hold the same tasks, gates and note."""
+    assert SINUS_ONLY_TASKS == ("af_risk_1y", "af_risk_5y")
+    assert RHYTHM_GATE_TASKS == ("afib_flutter", "paced")
+    for key in SINUS_ONLY_TASKS + RHYTHM_GATE_TASKS:
+        assert key in TASK_KEYS
+    js = (ROOT / "web" / "meta.js").read_text()
+
+    def js_list(name: str) -> tuple:
+        return tuple(json.loads(re.search(rf"^export const {name} = (\[[^\]]*\]);$", js, re.M).group(1)))
+
+    assert js_list("SINUS_ONLY_TASKS") == SINUS_ONLY_TASKS
+    assert js_list("RHYTHM_GATE_TASKS") == RHYTHM_GATE_TASKS
+    assert json.loads(re.search(r'^export const APPLIES_NOTE = ("[^"\n]*");$', js, re.M).group(1)) == APPLIES_NOTE
+    # The constants are defined once per language: no second copy of a key list in the page code.
+    for name in ("app.js", "format.js"):
+        text = (ROOT / "web" / name).read_text()
+        assert '"af_risk_1y"' not in text and '"afib_flutter"' not in text, name
+    # The page prints the note behind "Not shown." (web/app.js builds it from the constant).
+    assert "`Not shown. ${APPLIES_NOTE}`" in (ROOT / "web" / "app.js").read_text()
+
+
+def test_sinus_only_rule_reads_the_bands_of_the_gate_heads():
+    rows = lambda afib, paced: [{"key": "afib_flutter", "band": afib}, {"key": "paced", "band": paced}, {"key": "normal_ecg", "band": "high"}]  # noqa: E731
+    assert sinus_only_rule_fires(rows("high", "low")) is True
+    assert sinus_only_rule_fires(rows("low", "high")) is True
+    assert sinus_only_rule_fires(rows("high", "high")) is True
+    assert sinus_only_rule_fires(rows("intermediate", "intermediate")) is False
+    assert sinus_only_rule_fires(rows("low", None)) is False
+    assert sinus_only_rule_fires(rows(None, None)) is False  # gates without thresholds never fire
+    assert sinus_only_rule_fires([{"key": "normal_ecg", "band": "high"}, {"key": "af_risk_1y", "band": "high"}]) is False  # no gate head listed
+    assert sinus_only_rule_fires([]) is False
+
+
+@pytest.mark.parametrize(
+    "afib_flutter,paced,fires",
+    [
+        ("high", "low", True),
+        ("low", "high", True),
+        ("high", "high", True),
+        ("low", "low", False),
+        ("intermediate", "intermediate", False),
+        ("no_bands", "no_bands", False),
+        ("untrained", "untrained", False),
+        ("untrained", "high", True),
+    ],
+)
+def test_predict_response_says_which_estimates_apply(model_dir, afib_flutter, paced, fires):
+    """ModelMeta.predict_response: the AF risk rows do not apply when a rhythm head is in its high band."""
+    raw = json.loads((model_dir / "model_meta.json").read_text())
+    meta = ModelMeta.from_dict(_sinus_rule_meta(raw, afib_flutter, paced))
+    rng = np.random.default_rng(3)
+    for page_logit in (4.0, -4.0):  # the rule is the same for an image the input check turns away
+        logits = rng.standard_normal(len(meta.tasks)).astype(np.float32) * 3
+        logits[[t.key for t in meta.tasks].index(INPUT_CHECK_TASK)] = page_logit
+        response = meta.predict_response(logits)
+        assert response["input"]["usable"] is (page_logit > 0)
+        probs = meta.probabilities(logits)
+        rows = {p["key"]: p for p in response["predictions"]}
+        assert set(SINUS_ONLY_TASKS) <= set(rows)
+        for i, t in enumerate(meta.tasks):
+            if t.key not in rows:
+                continue
+            p = rows[t.key]
+            # Probability and band are the raw values of the model, whether the row applies or not.
+            assert p["probability"] == float(probs[i]) and p["band"] == risk_band(float(probs[i]), t.thresholds)
+            if fires and t.key in SINUS_ONLY_TASKS:
+                assert p["applies"] is False and p["applies_note"] == APPLIES_NOTE
+                assert list(p) == ["key", "name", "group", "kind", "description", "probability", "band", "applies", "applies_note", "metrics", "thresholds", "train_sources"]
+            else:
+                assert p["applies"] is True and "applies_note" not in p
+                assert list(p) == ["key", "name", "group", "kind", "description", "probability", "band", "applies", "metrics", "thresholds", "train_sources"]
+        json.dumps(response, allow_nan=False)
+
+
+def test_predict_api_says_which_estimates_apply(model_dir, tmp_path):
+    """/api/predict: "applies" and "applies_note" for the AF risk rows, raw probability and band kept."""
+    raw = json.loads((model_dir / "model_meta.json").read_text())
+    picture = _encode(Image.fromarray(_ecg_like()), "PNG")
+    answers = {}
+    for name, (afib_flutter, paced) in {"afib": ("high", "low"), "paced": ("low", "high"), "sinus": ("low", "low"), "no_bands": ("no_bands", "no_bands")}.items():
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "model.onnx").write_bytes((model_dir / "model.onnx").read_bytes())
+        (folder / "model_meta.json").write_text(json.dumps(_sinus_rule_meta(raw, afib_flutter, paced)))
+        r = _predict(TestClient(create_app(model_dir=folder, web_dir=None)), picture, debug=True)
+        assert r.status_code == 200, r.text
+        answers[name] = r.json()
+        # The answer is predict_response of the same logits, as for every other model.
+        meta = ModelMeta.load(folder / "model_meta.json")
+        direct = meta.predict_response(np.asarray(answers[name]["debug"]["logits"], np.float32), blank=False)
+        assert {k: v for k, v in answers[name].items() if k != "debug"} == json.loads(json.dumps(direct))
+
+    for name in ("afib", "paced"):
+        rows = {p["key"]: p for p in answers[name]["predictions"]}
+        gate = "afib_flutter" if name == "afib" else "paced"
+        assert rows[gate]["band"] == "high" and rows[gate]["applies"] is True
+        for key in SINUS_ONLY_TASKS:
+            p = rows[key]
+            assert p["applies"] is False
+            assert p["applies_note"] == "This estimate is defined only for sinus rhythm ECGs. The model flags this ECG for atrial fibrillation, flutter, or paced rhythm."
+            assert 0.0 <= p["probability"] <= 1.0 and p["band"] == risk_band(p["probability"], p["thresholds"]) and p["band"] is not None
+        assert [k for k, p in rows.items() if not p["applies"]] == list(SINUS_ONLY_TASKS)
+    for name in ("sinus", "no_bands"):
+        assert all(p["applies"] is True and "applies_note" not in p for p in answers[name]["predictions"]), name
+        assert set(SINUS_ONLY_TASKS) <= {p["key"] for p in answers[name]["predictions"]}
+    # The gate decides, not the picture: the AF risk numbers are the same in all four answers.
+    risk = lambda body: [p["probability"] for p in body["predictions"] if p["key"] in SINUS_ONLY_TASKS]  # noqa: E731
+    assert risk(answers["afib"]) == risk(answers["paced"]) == risk(answers["sinus"]) == risk(answers["no_bands"])
 
 
 def _dark_picture(width: int = 640, height: int = 480) -> np.ndarray:
@@ -1169,7 +1313,7 @@ def test_check_web_model_agrees_on_the_placeholder(model_dir, meta, tmp_path):
     kept = json.loads((tmp_path / "kept" / "results.json").read_text())
     assert kept["problems"] == [] and set(kept["paths"]) == {"Python", "server API"}
     groups = [p["group"] for p in kept["pictures"]]
-    assert groups.count("ecg") == 36 and groups.count("other") == 17 and groups.count("sample") == 4
+    assert groups.count("ecg") == 39 and groups.count("other") == 17 and groups.count("sample") == 4
     # The same pictures on every run: two runs can only be compared when the set is fixed.
     spec = importlib.util.spec_from_file_location("check_web_model", ROOT / "scripts" / "check_web_model.py")
     check = importlib.util.module_from_spec(spec)
@@ -1180,6 +1324,69 @@ def test_check_web_model_agrees_on_the_placeholder(model_dir, meta, tmp_path):
     again = check.draw_pictures(check.choose_ecgs(rows, check.SEED), signals, tmp_path / "again", long_side, check.SEED, ROOT / "web" / "samples")
     assert [p["file"] for p in again] == [p["file"] for p in kept["pictures"]]
     assert all((tmp_path / "again" / p["file"]).read_bytes() == (tmp_path / "kept" / p["file"]).read_bytes() for p in again)
+
+
+def test_check_web_model_fails_when_the_paths_disagree_on_which_rows_apply(model_dir):
+    """compare() and check_shown() of the real-model check: a difference in "applies" is a problem."""
+    spec = importlib.util.spec_from_file_location("check_web_model", ROOT / "scripts" / "check_web_model.py")
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    raw = json.loads((model_dir / "model_meta.json").read_text())
+    meta = ModelMeta.from_dict(_sinus_rule_meta(raw, "high", "low"))
+    logits = np.random.default_rng(5).standard_normal(len(meta.tasks)).astype(np.float32)
+    logits[[t.key for t in meta.tasks].index(INPUT_CHECK_TASK)] = 4.0  # a usable picture
+
+    def result() -> dict:
+        return {"error": None, "logits": [float(v) for v in logits], "inputHash": "0badc0de", **check.summary(meta.predict_response(logits))}
+
+    def shown(res: dict) -> dict:
+        rows = []
+        for q in res["predictions"]:
+            if q["applies"]:
+                rows.append({"key": q["key"], "percent": "12%", "band": "Low" if q["band"] else None, "applies": True, "bar": True, "text": "Low: below the cut."})
+            else:
+                rows.append({"key": q["key"], "percent": "", "band": None, "applies": False, "bar": False, "text": "Not shown. This estimate is defined only for sinus rhythm ECGs."})
+        return {**res, "shown": {"note": "", "rows": rows}}
+
+    pictures = [{"file": "page.png", "group": "ecg"}]
+    assert check.not_applicable(result()) == list(SINUS_ONLY_TASKS)
+
+    # The three paths say the same: no problem, and the rule is counted once.
+    problems, stats = check.compare(meta, pictures, {"Python": [result()], "server API": [result()], "page in the browser": [shown(result())]})
+    assert problems == [] and stats["applies_same"] == 1 and stats["rule_fired"] == {"ecg": 1}
+    assert check.check_shown(pictures, [result()], [shown(result())]) == []
+
+    # The server says that every row applies.
+    other = result()
+    for q in other["predictions"]:
+        q["applies"] = True
+    problems, stats = check.compare(meta, pictures, {"Python": [result()], "server API": [other]})
+    assert stats["applies_same"] == 0 and len(problems) == 1
+    assert "rows that do not apply are ['af_risk_1y', 'af_risk_5y'] in Python and none in the server API" in problems[0]
+
+    # A path that does not send the field at all (an old server or an old page).
+    old = result()
+    for q in old["predictions"]:
+        q["applies"] = None
+    problems, stats = check.compare(meta, pictures, {"Python": [result()], "page in the browser": [old]})
+    assert stats["applies_same"] == 0 and len(problems) == 1 and "does not say whether these rows apply" in problems[0]
+
+    # The page computes the right result but still prints the number of a row that does not apply.
+    page = shown(result())
+    row = next(r for r in page["shown"]["rows"] if r["key"] == "af_risk_1y")
+    row.update(percent="93%", band="High", applies=True, bar=True, text="High: at or above the cut.")
+    problems = check.check_shown(pictures, [result()], [page])
+    assert len(problems) == 3, problems
+    assert any("a number in" in line for line in problems)
+    assert any("the page draws ['af_risk_5y'] as not shown" in line for line in problems)
+    assert any("row af_risk_1y does not apply, but the page shows percent '93%'" in line for line in problems)
+
+    # The page marks the row but leaves the bar on screen, or leaves out the reason.
+    for change in ({"bar": True}, {"text": ""}, {"band": "High"}):
+        page = shown(result())
+        next(r for r in page["shown"]["rows"] if r["key"] == "af_risk_5y").update(change)
+        problems = check.check_shown(pictures, [result()], [page])
+        assert len(problems) == 1 and "row af_risk_5y does not apply" in problems[0], (change, problems)
 
 
 def test_server_imports_without_training_dependencies():

@@ -14,11 +14,11 @@ What it does
    if the metadata belonged to another model. Without a report this is said and not checked.
    The placeholder model of scripts/make_dummy_model.py is refused unless --allow-placeholder
    is given.
-1. It draws a fixed set of pictures into a temporary folder: 12 ECGs of the PTB-XL test split
+1. It draws a fixed set of pictures into a temporary folder: 13 ECGs of the PTB-XL test split
    (normal, atrial fibrillation, left and right bundle branch block, myocardial infarction, left
-   ventricular hypertrophy), each as a clean page, a simulated photo and a page in a varied
+   ventricular hypertrophy, paced rhythm), each as a clean page, a simulated photo and a page in a varied
    layout, and one picture of every kind that is not a 12-lead ECG page
-   (ecgai.render.render_non_ecg). About 50 pictures, the same ones on every run. The sample
+   (ecgai.render.render_non_ecg). 56 pictures, the same ones on every run. The sample
    ECGs of the page (web/samples) are added when they are there.
 2. Every picture goes through three paths:
      Python    ecgai.preprocess, onnxruntime and ecgai.meta, called directly
@@ -26,15 +26,20 @@ What it does
      browser   the page in Chromium, in browser mode: the picture is dropped or pasted, the
                model runs in the browser, and the result is read from the page
                (web/tests/real_model.mjs)
-   Required: the same input verdict on all three (blank, ECG page or not, usable), and the
-   same probability for every trained head within 0.001. The page must also show what the
-   verdict says: numbers for a usable picture, the note and no numbers otherwise.
+   Required: the same input verdict on all three (blank, ECG page or not, usable), the same
+   probability for every trained head within 0.001, and the same rows marked as not
+   applicable ("applies" in the result object: the new AF estimates do not apply when a
+   rhythm head reads the ECG as atrial fibrillation, flutter or paced rhythm, see
+   ecgai/meta.py). The page must also show what the result says: numbers for a usable
+   picture, the note and no numbers otherwise, and for a row that does not apply no number,
+   no band and no bar, with the text that says why.
 3. It reports, without requiring anything: how many ECG pages pass the input check and how
-   many of the other pictures are turned away, next to the rates in model_meta.json; and, for
-   every head the page shows, the mean probability on the ECGs that the cardiologist labeled
-   positive and on those labeled negative; and what the model says about each sample ECG of
-   the page. These numbers come from about 50 pictures. They show whether the model behaves
-   sensibly in the app; they are not a measurement of its quality.
+   many of the other pictures are turned away, next to the rates in model_meta.json; how many
+   of the clean ECG pages the input check turns away when they are turned by 90, 180 and 270
+   degrees; for every head the page shows, the mean probability on the ECGs that the
+   cardiologist labeled positive and on those labeled negative; and what the model says about
+   each sample ECG of the page. These numbers come from about 50 pictures. They show whether
+   the model behaves sensibly in the app; they are not a measurement of its quality.
 
 Exit code: 0 when the three paths agree, 1 when they do not (or the model cannot be loaded),
 2 when the check could not run (no signal store, no Node, no Playwright).
@@ -74,19 +79,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from ecgai.meta import ModelMeta  # noqa: E402
-from ecgai.preprocess import model_input_from_bytes  # noqa: E402
+from ecgai.preprocess import ROTATIONS, model_input_from_bytes  # noqa: E402
 from ecgai.render import NON_ECG_KINDS, render_non_ecg, render_training_image  # noqa: E402
 
 TOLERANCE = 1e-3  # largest allowed difference of a probability between two paths
 SEED = 7
 # Which ECGs are drawn: (label in the manifest, how many). One ECG counts for one label only.
-PLAN = (("normal_ecg", 3), ("afib_flutter", 2), ("lbbb", 2), ("rbbb", 2), ("mi_any", 2), ("lvh", 1))
+PLAN = (("normal_ecg", 3), ("afib_flutter", 2), ("lbbb", 2), ("rbbb", 2), ("mi_any", 2), ("lvh", 1), ("paced", 1))
 # Page styles of ecgai.render, with the words used in the report and the file format.
 PROFILES = (("clean", "clean page", "png"), ("eval_photo", "simulated photo", "jpg"), ("eval_varied", "varied page", "png"))
 NON_ECG_PROFILES = ("clean", "eval_photo")
 MIME = {"png": "image/png", "jpg": "image/jpeg"}
 EXIT_DISAGREE, EXIT_CANNOT_RUN = 1, 2
 PLACEHOLDER_NAME = "dummy-untrained"  # the model name that scripts/make_dummy_model.py writes
+NOT_SHOWN_START = "Not shown. "  # how the page starts the text of a row that does not apply (web/app.js NOT_SHOWN_NOTE)
 
 
 class CannotRun(Exception):
@@ -206,18 +212,34 @@ def fnv1a_32(data: bytes) -> str:
 
 
 def summary(response: dict) -> dict:
-    """The parts of a result object that are compared."""
-    return {"input": response["input"], "predictions": [{"key": p["key"], "probability": p["probability"], "band": p.get("band")} for p in response["predictions"]]}
+    """The parts of a result object that are compared.
+
+    "applies" is false for a row whose estimate does not apply to the ECG (ecgai/meta.py), and
+    None when the path did not send the field at all.
+    """
+    return {
+        "input": response["input"],
+        "predictions": [{"key": p["key"], "probability": p["probability"], "band": p.get("band"), "applies": p.get("applies")} for p in response["predictions"]],
+    }
 
 
-def run_python(model_dir: Path, meta: ModelMeta, pictures: list[dict], folder: Path) -> list[dict]:
+def not_applicable(result: dict) -> list[str]:
+    """Keys of the rows that do not apply to the ECG, in the order of the result."""
+    return [p["key"] for p in result["predictions"] if p.get("applies") is False]
+
+
+def open_session(model_dir: Path) -> ort.InferenceSession:
     options = ort.SessionOptions()
     options.intra_op_num_threads = 1  # a small job; leave the other cores alone
     try:
         # From bytes, as the server and the page load it: a model with a separate weights file must fail here.
-        session = ort.InferenceSession((model_dir / "model.onnx").read_bytes(), options, providers=["CPUExecutionProvider"])
+        return ort.InferenceSession((model_dir / "model.onnx").read_bytes(), options, providers=["CPUExecutionProvider"])
     except Exception as exc:
         raise Disagree(f"{model_dir / 'model.onnx'} could not be loaded as a single file: {str(exc)[:300]}") from exc
+
+
+def run_python(model_dir: Path, meta: ModelMeta, pictures: list[dict], folder: Path) -> list[dict]:
+    session = open_session(model_dir)
     results = []
     for picture in pictures:
         prepared = model_input_from_bytes((folder / picture["file"]).read_bytes(), meta.spec)
@@ -233,6 +255,33 @@ def run_python(model_dir: Path, meta: ModelMeta, pictures: list[dict], folder: P
             continue
         results.append({"error": None, "logits": [float(v) for v in logits], "inputHash": fnv1a_32(prepared.gray.tobytes()), **summary(meta.predict_response(logits, blank=prepared.blank))})
     return results
+
+
+def run_turned(model_dir: Path, meta: ModelMeta, pictures: list[dict], folder: Path) -> dict | None:
+    """The clean ECG pages turned by 90, 180 and 270 degrees clockwise, through the Python path.
+
+    A turned page is not what the model was built for, so the input check should turn it away.
+    Returns {"pages": N, "turned_away": {"90": n, "180": n, "270": n}, "passed": [[file, degrees], ...]},
+    or None when the model has no trained input check. Reported only: nothing is required.
+    """
+    check = meta.input_check
+    if not check or not any(t.key == check.get("task") and t.trained for t in meta.tasks):
+        return None
+    session = open_session(model_dir)
+    pages = [p for p in pictures if p["group"] == "ecg" and p["profile"] == PROFILES[0][0]]
+    out = {"pages": len(pages), "turned_away": {}, "passed": []}
+    for degrees in [d for d in ROTATIONS if d]:
+        away = 0
+        for picture in pages:
+            prepared = model_input_from_bytes((folder / picture["file"]).read_bytes(), meta.spec, degrees)
+            (logits,) = session.run([meta.output_name], {meta.input_name: prepared.tensor})
+            logits = np.asarray(logits, dtype=np.float32)[0]
+            usable = bool(np.isfinite(logits).all()) and meta.predict_response(logits, blank=prepared.blank)["input"]["usable"]
+            away += not usable
+            if usable:
+                out["passed"].append([picture["file"], degrees])
+        out["turned_away"][str(degrees)] = away
+    return out
 
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # the server is local: never through a proxy
@@ -331,7 +380,7 @@ def compare(meta: ModelMeta, pictures: list[dict], paths: dict[str, list[dict]])
     """Compare every path with Python. Returns (problems, numbers for the report)."""
     trained = [i for i, t in enumerate(meta.tasks) if t.trained]
     problems: list[str] = []
-    stats = {"verdict_same": 0, "input_same": 0, "largest": {name: (0.0, "", "") for name in paths if name != "Python"}}
+    stats = {"verdict_same": 0, "input_same": 0, "applies_same": 0, "rule_fired": {}, "largest": {name: (0.0, "", "") for name in paths if name != "Python"}}
     for n, picture in enumerate(pictures):
         name = picture["file"]
         ref = paths["Python"][n]
@@ -340,7 +389,9 @@ def compare(meta: ModelMeta, pictures: list[dict], paths: dict[str, list[dict]])
             problems.append(f"{name}: " + "; ".join(f"{path} failed ({text})" for path, text in errors.items()))
             continue
         ref_probs = meta.probabilities(np.asarray(ref["logits"]))
-        same_verdict, same_input = True, True
+        same_verdict, same_input, same_applies = True, True, True
+        if not_applicable(ref):  # counted by picture group: "ecg", "other" or "sample"
+            stats["rule_fired"][picture.get("group", "")] = stats["rule_fired"].get(picture.get("group", ""), 0) + 1
         for path, results in paths.items():
             if path == "Python":
                 continue
@@ -369,16 +420,30 @@ def compare(meta: ModelMeta, pictures: list[dict], paths: dict[str, list[dict]])
                     problems.append(f"{name}: head {key} is shown as {have[key]['probability']:.5f} by the {path}, Python says {p['probability']:.5f}")
                 elif p["band"] != have[key]["band"]:
                     problems.append(f"{name}: head {key} has band {have[key]['band']} in the {path} and {p['band']} in Python (probability {p['probability']:.5f})")
+            # Which rows apply to this ECG: every path must send the field and say the same.
+            missing = [key for key, q in have.items() if not isinstance(q.get("applies"), bool)]
+            if missing:
+                same_applies = False
+                problems.append(f"{name}: the {path} does not say whether these rows apply: {missing}")
+            elif not_applicable(got) != not_applicable(ref):
+                same_applies = False
+                problems.append(f"{name}: rows that do not apply are {not_applicable(ref) or 'none'} in Python and {not_applicable(got) or 'none'} in the {path}")
             a, b = ref["input"]["ecg_page_probability"], got["input"]["ecg_page_probability"]
             if (a is None) != (b is None) or (a is not None and abs(a - b) > TOLERANCE):
                 problems.append(f"{name}: the probability of an ECG page is {a} in Python and {b} in the {path}")
         stats["verdict_same"] += same_verdict
         stats["input_same"] += same_input
+        stats["applies_same"] += same_applies
     return problems, stats
 
 
 def check_shown(pictures: list[dict], python: list[dict], browser: list[dict]) -> list[str]:
-    """What the page shows must follow the verdict: numbers for a usable picture, the note and no numbers otherwise."""
+    """What the page shows must follow the result.
+
+    Usable picture: no note, and a number in every row that applies. A row that does not apply
+    (Python's "applies" is false) shows no number, no band and no bar, and its text starts with
+    NOT_SHOWN_START. Picture that is not usable: the note and no number in any row.
+    """
     problems = []
     for picture, ref, got in zip(pictures, python, browser):
         if ref["error"] or got["error"]:
@@ -389,10 +454,20 @@ def check_shown(pictures: list[dict], python: list[dict], browser: list[dict]) -
         if [r["key"] for r in shown["rows"]] != keys:
             problems.append(f"{name}: the page shows rows for {[r['key'] for r in shown['rows']]}, the result has {keys}")
         with_number = [r["key"] for r in shown["rows"] if re.search(r"\d", r["percent"])]
-        if usable and (shown["note"] != "" or len(with_number) != len(shown["rows"])):
-            problems.append(f"{name}: usable, but the page shows the note '{shown['note']}' and a number in {len(with_number)} of {len(shown['rows'])} rows")
-        if not usable and (shown["note"] != ("blank" if blank else "notEcg") or with_number):
-            problems.append(f"{name}: not usable ({verdict_text(verdict(ref))}), but the page shows the note '{shown['note']}' and a number in {len(with_number)} rows")
+        if not usable:
+            if shown["note"] != ("blank" if blank else "notEcg") or with_number:
+                problems.append(f"{name}: not usable ({verdict_text(verdict(ref))}), but the page shows the note '{shown['note']}' and a number in {len(with_number)} rows")
+            continue
+        out = not_applicable(ref)
+        want_number = [key for key in keys if key not in out]
+        if shown["note"] != "" or with_number != want_number:
+            problems.append(f"{name}: usable, but the page shows the note '{shown['note']}' and a number in {len(with_number)} of the {len(want_number)} rows that apply")
+        marked = [r["key"] for r in shown["rows"] if r.get("applies") is False]
+        if marked != out:
+            problems.append(f"{name}: rows that do not apply are {out or 'none'} in Python, the page draws {marked or 'none'} as not shown")
+        for r in shown["rows"]:
+            if r["key"] in out and (r["percent"] != "" or r["band"] is not None or r.get("bar") or not str(r.get("text", "")).startswith(NOT_SHOWN_START)):
+                problems.append(f"{name}: row {r['key']} does not apply, but the page shows percent '{r['percent']}', band {r['band']}, bar {r.get('bar')} and the text '{str(r.get('text', ''))[:60]}'")
     return problems
 
 
@@ -404,7 +479,8 @@ def rate_text(value) -> str:
     return percent(float(value)) if isinstance(value, (int, float)) and math.isfinite(float(value)) else "not given"
 
 
-def report_input_check(meta: ModelMeta, pictures: list[dict], python: list[dict]) -> None:
+def report_input_check(meta: ModelMeta, pictures: list[dict], python: list[dict], turned: dict | None = None) -> None:
+    """turned: the result of run_turned (clean ECG pages turned by 90, 180 and 270 degrees), or None."""
     check = meta.input_check
     print("\nInput check (reported, not required)")
     if not check:
@@ -429,6 +505,13 @@ def report_input_check(meta: ModelMeta, pictures: list[dict], python: list[dict]
     through = [f"{p['kind']} ({p['style']})" for p, v in others if v[2]]
     if through:
         print(f"    let through as an ECG page: {', '.join(through)}")
+    if turned is not None:
+        total = turned["pages"] * len(turned["turned_away"])
+        away = sum(turned["turned_away"].values())
+        by_turn = ", ".join(f"{degrees} degrees {n} of {turned['pages']}" for degrees, n in turned["turned_away"].items())
+        print(f"  turned ECG pages turned away: {away} of {total} ({percent(away / max(1, total))})   the {turned['pages']} clean pages, turned clockwise: {by_turn}")
+        if away < total:
+            print("    A turned page that passes gets estimates that mean nothing. The page asks the user to turn it with the Rotate button.")
     print(f"  With {len(pages)} and {len(others)} pictures these are rough rates: one picture is {100 / max(1, len(pages)):.1f} and {100 / max(1, len(others)):.1f} percentage points.")
 
 
@@ -467,6 +550,8 @@ def report_samples(meta: ModelMeta, pictures: list[dict], python: list[dict]) ->
         print(f"  {sample['file']:<12} {sample.get('caption', '')}, {sample.get('style', '')}: {verdict_text(v)}; {says}")
         if not v[2]:
             print("    WARNING: the page turns this sample away, so a user who clicks it sees no estimates.")
+        elif not_applicable(result):
+            print(f"    rows not shown, because they do not apply to this ECG: {', '.join(not_applicable(result))}")
     print("  The caption is the cardiologist's label. The model may disagree; look at these lines before the samples go online.")
 
 
@@ -553,6 +638,7 @@ def main() -> int:
         print("  ECGs: " + ", ".join(f"{r['ecg_uid']} ({r['finding']})" for r in ecgs))
 
         paths = {"Python": run_python(model_dir, meta, pictures, folder)}
+        turned = run_turned(model_dir, meta, pictures, folder)
         server, base = start_server(model_dir, folder / "server.log")
         health = json.loads(http_get(f"{base}/api/health"))
         if health.get("model") != meta.model_name or http_get(f"{base}/model/model_meta.json") != (model_dir / "model_meta.json").read_bytes():
@@ -575,7 +661,7 @@ def main() -> int:
                 problems.append(f"in browser mode the page sent requests that it must not send: {(browser_report['uploads'] + browser_report['otherOrigins'])[:5]}")
             if browser_report["consoleErrors"]:
                 problems.append(f"the page logged errors: {browser_report['consoleErrors'][:3]}")
-        (folder / "results.json").write_text(json.dumps({"model": meta.model_name, "pictures": pictures, "paths": paths, "problems": problems}, indent=1))
+        (folder / "results.json").write_text(json.dumps({"model": meta.model_name, "pictures": pictures, "paths": paths, "turned": turned, "problems": problems}, indent=1))
 
         total = len(pictures)
         print(f"\nAgreement of {' / '.join(paths)} on {total} pictures")
@@ -583,13 +669,20 @@ def main() -> int:
         print(f"  model input picture: identical on every path for {stats['input_same']} of {total} pictures")
         for path, (diff, key, name) in stats["largest"].items():
             print(f"  probabilities of all {len(trained)} trained heads, Python against the {path}: largest difference {diff:.1e}" + (f" ({key}, {name})" if key else "") + f", limit {TOLERANCE:g}")
+        fired = stats["rule_fired"]
+        words = {"ecg": "ECG pages", "other": "other pictures", "sample": "sample ECGs"}
+        print(
+            f"  rows that apply to the ECG (\"applies\"): the same on every path for {stats['applies_same']} of {total} pictures;"
+            f" the rule about sinus rhythm takes rows out on {sum(fired.values())} of them"
+            + (f" ({', '.join(f'{words.get(group, group)} {n}' for group, n in fired.items())})" if fired else "")
+        )
         if browser_report is not None:
-            print(f"  what the page shows (numbers, or the note and no numbers): as the verdict says for {total - len({p.split(':')[0] for p in shown_problems})} of {total} pictures")
+            print(f"  what the page shows (numbers, the note and no numbers, or 'Not shown' in a row that does not apply): as the result says for {total - len({p.split(':')[0] for p in shown_problems})} of {total} pictures")
             print(f"  browser: {browser_report['browser']}, {browser_report['threads']} threads; no picture left the browser: {'yes' if not browser_report['uploads'] and not browser_report['otherOrigins'] else 'NO'}")
         else:
             print("  The page in the browser was NOT checked (--skip-browser). Run the check again without it before the model goes online.")
 
-        report_input_check(meta, pictures, paths["Python"])
+        report_input_check(meta, pictures, paths["Python"], turned)
         report_table(meta, ecgs, pictures, paths["Python"])
         report_samples(meta, pictures, paths["Python"])
         if args.keep:

@@ -49,9 +49,39 @@ const MAX_EXTRA_DIGITS = 15;
 const rounded = (v, digits) => Number(v.toFixed(digits));
 
 /**
+ * Decimals the cuts of a task are printed with: the smallest number, at least `extra`, with
+ * which two different cuts are printed as two different numbers. Without this the cuts
+ * 15.44% and 15.49% both print as "15%", and the texts say "Intermediate: 15% to below 15%".
+ *
+ * @param {number[]} values  the cuts of the task, from 0 to 1 (may be empty, or one value)
+ * @param {number} extra     extra decimals the row asks for (from extraDigits())
+ * @returns {number}         `extra` in the normal case
+ */
+function distinctCutDigits(values, extra = 0) {
+  let e = extra;
+  const same = () => values.some((a, i) => values.some((b, j) => j > i && a !== b && formatCut(a, e) === formatCut(b, e)));
+  while (e < MAX_EXTRA_DIGITS && same()) e += 1;
+  return e;
+}
+
+/**
+ * distinctCutDigits for the two cuts of bandCuts(): the extra decimals the cuts are printed
+ * with in the band texts. bandNote() and bandDetails() call it, and extraDigits() uses the same
+ * rule, so a row never needs to call it itself.
+ *
+ * @param {{lo: {value: number}, hi: {value: number}}|null} cuts   from bandCuts()
+ * @param {number} extra    extra decimals the row asks for (from extraDigits())
+ */
+export function cutExtra(cuts, extra = 0) {
+  return cuts ? distinctCutDigits([cuts.lo.value, cuts.hi.value], extra) : extra;
+}
+
+/**
  * Extra decimals a row needs so that the printed probability and the printed cuts keep their
  * true order. Without this a probability just below a cut can be printed with the same number
  * as the cut ("82%" in the intermediate band next to "high at 82% or above").
+ * The cuts are compared as the band texts print them: with these extra decimals, or with more
+ * when the two cuts would otherwise print the same (distinctCutDigits).
  *
  * @param {number} p         probability from 0 to 1
  * @param {number[]} cuts    the cuts of the task, from 0 to 1 (may be empty)
@@ -61,9 +91,10 @@ export function extraDigits(p, cuts) {
   if (!isNumber(p)) return 0;
   const v = p * 100;
   for (let extra = 0; extra <= MAX_EXTRA_DIGITS; extra++) {
+    const cutExtraDigits = distinctCutDigits(cuts, extra);
     const ok = cuts.every((c) => {
       const t = c * 100;
-      const shownCut = rounded(t, cutDigits(t) + extra);
+      const shownCut = rounded(t, cutDigits(t) + cutExtraDigits);
       if (extra === 0 && v < 0.1) return p < c && shownCut >= 0.1; // printed as "<0.1%"
       if (extra === 0 && v > 99.9) return p >= c && shownCut <= 99.9; // printed as ">99.9%"
       const shown = rounded(v, probabilityDigits(v) + extra);
@@ -84,7 +115,7 @@ export function formatProbability(p, extra = 0) {
   return `${v.toFixed(probabilityDigits(v) + extra)}%`;
 }
 
-/** A cut from 0 to 1 as a percentage. `extra` comes from extraDigits(). */
+/** A cut from 0 to 1 as a percentage. `extra` comes from cutExtra() (band texts) or extraDigits(). */
 export function formatCut(c, extra = 0) {
   const v = c * 100;
   return `${v.toFixed(cutDigits(v) + extra)}%`;
@@ -138,14 +169,15 @@ function bandCountSentence(counts, kind, subject = "") {
  * @param {string|null} band     "low" | "intermediate" | "high" | null
  * @param {object|null} thresholds
  * @param {string} kind          "diagnosis" | "risk"
- * @param {number} extra         from extraDigits()
+ * @param {number} extra         from extraDigits(); the cuts get more decimals when they need them (cutExtra)
  * @returns {string}             "" when there is no band
  */
 export function bandNote(band, thresholds, kind, extra = 0) {
   const cuts = bandCuts(thresholds);
   if (!band || !cuts) return "";
-  const lo = formatCut(cuts.lo.value, extra);
-  const hi = formatCut(cuts.hi.value, extra);
+  const digits = cutExtra(cuts, extra); // more decimals when the two cuts would print the same
+  const lo = formatCut(cuts.lo.value, digits);
+  const hi = formatCut(cuts.hi.value, digits);
   const noun = positiveNoun(kind);
   const counts = thresholds.bands?.[band];
   if (band === "high") {
@@ -172,8 +204,9 @@ export function bandNote(band, thresholds, kind, extra = 0) {
 export function bandDetails(thresholds, kind, extra = 0) {
   const cuts = bandCuts(thresholds);
   if (!cuts) return null;
-  const lo = formatCut(cuts.lo.value, extra);
-  const hi = formatCut(cuts.hi.value, extra);
+  const digits = cutExtra(cuts, extra); // more decimals when the two cuts would print the same
+  const lo = formatCut(cuts.lo.value, digits);
+  const hi = formatCut(cuts.hi.value, digits);
   const test = thresholds.test ?? null;
   const ranges = { low: `below ${lo}`, intermediate: `${lo} to below ${hi}`, high: `${hi} or above` };
   const labels = { low: "Low", intermediate: "Intermediate", high: "High" };

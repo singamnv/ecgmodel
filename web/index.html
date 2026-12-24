@@ -50,9 +50,21 @@
             <button type="button" class="btn touch-only" id="camera-button">Take photo</button>
             <button type="button" class="btn" id="paste-button" hidden>Paste from clipboard</button>
           </div>
-          <p class="hint">PNG, JPEG, WebP, GIF, or BMP, up to 15 MB. The ECG page must be upright and show all 12 leads. If a photo comes out sideways, turn it with the Rotate button that appears under your image.</p>
+          <p class="hint">PNG, JPEG, WebP, GIF, or BMP, up to 15 MB.</p>
           <input type="file" id="file-input" class="visually-hidden" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" tabindex="-1" aria-hidden="true">
           <input type="file" id="camera-input" class="visually-hidden" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
+        </div>
+
+        <!-- The reasons stand in the last item of "How to read these numbers". -->
+        <div class="hint picture-rules" id="picture-rules">
+          <p><strong>What the picture must look like</strong></p>
+          <ul aria-label="What the picture must look like">
+            <li>One ECG per picture, with all 12 leads in view.</li>
+            <li>The ECG page fills the picture. Crop away desk, window, and wide margins.</li>
+            <li>The page is upright and straight. Turn a sideways or upside-down page with the Rotate button that appears under your image.</li>
+            <li>The scale is 10 mm/mV and 25 mm/s.</li>
+            <li>The traces are clearly darker than the grid.</li>
+          </ul>
         </div>
 
         <!-- Shown by app.js when samples/samples.json is there (scripts/make_web_samples.py writes it). -->
@@ -65,7 +77,8 @@
 
         <p class="privacy" id="privacy-note">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M7 11V8a5 5 0 0 1 10 0v3m-11 0h12v9H6v-9Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-          <span id="privacy-text">Privacy: your image is processed on this device, inside your browser. It is not uploaded and it is not stored.</span>
+          <!-- app.js replaces the first sentence in server mode; the second one holds in both modes. -->
+          <span><span id="privacy-text">Privacy: your image is processed on this device, inside your browser. It is not uploaded and it is not stored.</span> <span id="privacy-ids">Crop or cover the patient's name and numbers before you share a picture or send one to a server API.</span></span>
         </p>
 
         <div class="alert" id="error" role="alert" hidden></div>
@@ -82,7 +95,7 @@
             <canvas id="preview-model" width="448" height="320" role="img" aria-label="The grayscale image the model received"></canvas>
             <figcaption><strong>What the model sees</strong> <span id="model-info"></span></figcaption>
           </figure>
-          <p class="hint previews-hint">Check the right-hand picture: the whole ECG page should be visible, upright, and legible. If it lies on its side, use Rotate. If part of it is missing or unreadable, crop or retake the image.</p>
+          <p class="hint previews-hint">Check the right-hand picture before you read the numbers: one whole ECG page, upright, straight, and legible. If the page is sideways or upside down, use Rotate: the input check may not notice a turned page. If part of the page is missing or unreadable, crop or retake the image.</p>
         </div>
       </section>
 
@@ -115,12 +128,24 @@
     <section class="panel" aria-labelledby="explain-title">
       <h2 id="explain-title">How to read these numbers</h2>
       <ul class="explain">
+        <li><strong>Never tested on a real picture.</strong> Every number on this page was measured on ECG pages drawn by a computer from stored signals, some with simulated photo effects. No real photo, scan, or printout from an ECG machine has been tested. Accuracy on your image is unknown.</li>
         <li><strong>Calibrated to the training cohorts.</strong> Each percentage is the model's probability for that label, calibrated on the validation split of the training datasets. Those are hospital and angiography-referred cohorts, where disease is far more common than in screening or primary care. In a low-prevalence setting the same ECG warrants a lower probability than the one shown, so these numbers overstate risk there.</li>
-        <li><strong>Bands compare with two cuts, they do not say "likely".</strong> Each label has two cuts, chosen on validation data: one that still catches 90% of the ECGs with the finding, and one that flags only 10% of the ECGs without it. Low means the percentage is below both cuts. High means it is at or above both. Intermediate is anything between. For a rare finding both cuts can be small, so High can stand next to a percentage of 1% or 2%: the row then tells you how many validation ECG images in that band really had the finding. Bands are not clinical risk categories.</li>
+        <li><strong>Rows are calibrated separately.</strong> Each row was calibrated on its own set of ECGs. The occlusion MI percentage can be higher than the acute MI percentage, although every occlusion MI is an acute MI. Do not compare one row with another.</li>
+        <li><strong>Bands compare with two cuts, they do not say "likely".</strong> Each label has two cuts, chosen on validation data: one that still catches 90% of the ECGs with the finding, and one that flags only 10% of the ECGs without it. Low means the percentage is below both cuts. High means it is at or above both. Intermediate is anything between. For a rare finding both cuts can be small, so High can stand next to a percentage of 1% or 2%: the row then tells you how many validation ECGs in that band really had the finding. Bands are not clinical risk categories.</li>
         <li><strong>The input is checked first.</strong> If the image looks blank, or the model does not recognise a full 12-lead ECG page, no percentages are shown. The page check was trained on generated examples and can be wrong, so you can ask to see the estimates anyway.</li>
         <li><strong>Neither value settles a diagnosis.</strong> A low probability does not rule a condition out, and a high probability does not confirm it.</li>
         <li><strong>Missing targets are not negatives.</strong> Anything listed under "Not available in this model" is not predicted at all.</li>
-        <li><strong>The model reads pixels.</strong> Cropped, sideways, blurred, or partial images, and layouts unlike a standard 12-lead printout, degrade the estimates. Use the "What the model sees" preview to check the input, and the Rotate button to turn a sideways page upright.</li>
+        <li><strong>The model reads pixels, and the input check has gaps.</strong> A picture that breaks one of these rules can pass the check and get worse or wrong estimates without a warning. Use the "What the model sees" preview to check the input.
+          <ul>
+            <li>One ECG per picture. Two ECGs in one picture are not detected and give meaningless estimates.</li>
+            <li>The ECG page fills the picture. A page that covers half of the picture width or less is read at half the resolution.</li>
+            <li>The page is straight. More than about 10 degrees of rotation makes the estimates worse.</li>
+            <li>The page is upright. A sideways or upside-down page must be turned with the Rotate button. The input check may not notice a turned page, and the estimates are then wrong.</li>
+            <li>The scale is 10 mm/mV and 25 mm/s. The model does not read the calibration pulse. Other gains shift the voltage findings, and other speeds weaken the rhythm findings.</li>
+            <li>All 12 leads are in view. The input check does not reliably notice missing leads.</li>
+            <li>The traces are clearly darker than the grid. Faint traces on a strong grid lose accuracy.</li>
+          </ul>
+        </li>
       </ul>
     </section>
 

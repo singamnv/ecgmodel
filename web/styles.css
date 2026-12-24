@@ -411,6 +411,22 @@ kbd {
   }
 }
 
+/* What the picture must look like: a short list under the upload box. */
+.picture-rules {
+  margin-top: 12px;
+}
+
+.picture-rules strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.picture-rules ul {
+  margin-top: 4px;
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
 /* Sample ECGs: a short row of buttons under the upload box. */
 .samples {
   margin-top: 12px;
@@ -556,6 +572,12 @@ figcaption strong {
 
 /* ---- results ----------------------------------------------------------------------- */
 
+/* Targets of the scroll to a new result (revealResults in app.js): keep a small gap above. */
+.previews,
+.results-panel {
+  scroll-margin-top: 8px;
+}
+
 .results-head {
   display: flex;
   flex-wrap: wrap;
@@ -653,6 +675,31 @@ details[open] > summary .chevron {
   color: var(--muted);
   font-size: 0.8125rem;
   line-height: 1.4;
+}
+
+/* One fixed line under the name: what the estimate is for. Rows with this line have the
+   class has-scope, and their bar and note move one grid row down. */
+.row-scope {
+  grid-area: 2 / 2 / 3 / -1;
+  margin-top: -4px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.has-scope .bar {
+  grid-row: 3 / 4;
+}
+
+.has-scope .row-note {
+  grid-row: 4 / 5;
+}
+
+/* An estimate that does not apply to this ECG: no bar (it is hidden), so the note that says
+   why moves up under the name. */
+.row[data-applies="false"] .row-note {
+  grid-row: 2 / 3;
+  margin-top: -4px;
 }
 
 .row-empty {
@@ -817,6 +864,12 @@ th {
   font-weight: 600;
 }
 
+/* The names of the evaluation sets are long. They may wrap, so that the count columns stay
+   inside the box instead of behind a sideways scroll. */
+tbody th[scope="row"] {
+  white-space: normal;
+}
+
 .unavailable {
   margin-top: 4px;
 }
@@ -863,9 +916,18 @@ th {
   color: var(--muted);
 }
 
+/* The picture rules inside the last item: one line per rule. */
+.explain ul {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding-left: 1.2em;
+  list-style: circle;
+}
+
 .facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 12px 20px;
 }
 

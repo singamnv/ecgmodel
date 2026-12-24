@@ -728,6 +728,11 @@ def test_train_resume_evaluate_export_end_to_end(stores, tmp_path, monkeypatch, 
     probes = report["probes"]
     assert probes["rendering"] == "clean" and set(probes["test_by_dataset"]) == {"lvh"} and set(probes["test_by_dataset"]["lvh"]) == {"sa", "sb"}
     assert probes["probes"]["omi"] is None and probes["probes"]["omi_photo"] is None and probes["probes"]["train_gap"]["train_rows"] == 96
+    assert probes["probes"]["omi_test"] is None and probes["probes"]["omi_photo_test"] is None  # the same probe on the test split
+    # Report only: nothing to say about OMI or the new AF heads here, and no clinical target has thresholds.
+    assert report["omi_by_acute_mi"] is None and report["af_outside_definition"] is None
+    assert report["low_cut_intervals"]["tasks"] == {} and "Clopper-Pearson" in report["low_cut_intervals"]["method"]
+    assert export.extra_report_lines(report) == []
     assert set(probes["probes"]["train_gap"]["tasks"]) == {"lvh", "afib_flutter"}
     # The raw logits are kept next to the checkpoint, not in the model folder.
     assert report["files"]["logits"] == str(out_a / "export_logits.npz")
@@ -929,6 +934,30 @@ def test_fit_input_check_threshold_and_rates():
         export.fit_input_check(np.zeros(0), val_non, test_pages, test_non)
 
 
+def test_input_check_pictures_are_the_evaluation_pictures(stores):
+    data = load_data(stores)
+    rows = data.split_indices("val")[[0, 5, 21, 31]]
+    torch.manual_seed(0)
+    model = ECGImageModel(TINY_BACKBONE, n_tasks=len(TASK_KEYS)).eval()
+    for profile in ("clean", "eval_photo"):
+        # The upright picture of an ECG is the page the evaluation scores for it.
+        pages = ECGImageDataset(data, rows, SMALL, profile=profile, seed=EVAL_SEED, epoch=None)
+        pictures = export.InputCheckPictures(data, rows, SMALL, profile, ("upright", "turned_180"))
+        for j in range(len(rows)):
+            images, row = pictures[j]
+            assert row == rows[j] and torch.equal(images[0], pages[j][0]) and not torch.equal(images[1], pages[j][0])
+        # The non-ECG pictures and their logits are the ones of the evaluation, with the kind that was drawn.
+        logits, kinds = export.predict_non_ecg(model, data, rows, SMALL, profile, batch_size=3)
+        np.testing.assert_allclose(logits, evaluate.predict_rows(model, data, rows, SMALL, profile, batch_size=3, non_ecg=True), rtol=1e-5, atol=1e-6)
+        assert kinds.shape == (4,) and set(kinds.tolist()) <= set(export.NON_ECG_KINDS)
+        non_ecg = ECGImageDataset(data, rows, SMALL, profile=profile, seed=EVAL_SEED, epoch=None, non_ecg=np.ones(len(rows), dtype=bool))
+        for j in range(len(rows)):
+            named = render_non_ecg(non_ecg.non_ecg_rng(j), profile, min_long_side=non_ecg.min_long_side, sig_mv=data.signal_mv(int(rows[j])), kind=str(kinds[j]))
+            assert torch.equal(non_ecg[j][0], torch.from_numpy(preprocess(named, SMALL)[0]))
+    empty_logits, empty_kinds = export.predict_non_ecg(model, data, rows[:0], SMALL, "clean")
+    assert empty_logits.shape == (0, len(TASK_KEYS)) and empty_kinds.shape == (0,)
+
+
 def test_training_with_non_ecg_images_exports_an_input_check(stores, tmp_path, monkeypatch, restore_torch_threads):
     cfg_path = tmp_path / "cfg.yaml"
     cfg_path.write_text(
@@ -965,6 +994,31 @@ def test_training_with_non_ecg_images_exports_an_input_check(stores, tmp_path, m
     assert gate_report["kept"] and gate_report["rates_measured_on"] == "test" and gate_report["block"] == gate
     assert set(gate_report["by_rendering"]) == {"val_clean", "val_photo", "test_clean", "test_photo", "test_varied"}
     assert gate_report["by_rendering"]["test_varied"]["n_ecg"] == 32 and gate_report["varied_test_pass_rate"] == gate_report["by_rendering"]["test_varied"]["ecg_pass_rate"]
+    # Per kind of picture that must not pass. The non-ECG kinds add up to the images behind the block.
+    by_kind = gate_report["by_kind"]
+    assert by_kind["n_ecgs_turned_and_two_ecg"] == {"val": 32, "test": 32} and by_kind["renderings"] == ["clean", "photo"]
+    for split, rates in (("val", report["input_check_val"]), ("test", gate)):
+        kinds = by_kind[split]
+        assert tuple(kinds["non_ecg"]) == export.NON_ECG_KINDS and kinds["non_ecg_all"]["n"] == 64
+        assert sum(r["n"] for r in kinds["non_ecg"].values()) == 64 and len([r for r in kinds["non_ecg"].values() if r["n"]]) >= 4
+        assert sum(r["n_rejected"] for r in kinds["non_ecg"].values()) == kinds["non_ecg_all"]["n_rejected"]
+        assert kinds["non_ecg_all"]["reject_rate"] == pytest.approx(rates["non_ecg_reject_rate"])
+        assert set(kinds["turned"]) == {"turned_90", "turned_180", "turned_270"} and set(kinds["two_ecg"]) == {"two_ecg_stacked", "two_ecg_side_by_side"}
+        for wrong in (*kinds["turned"].values(), *kinds["two_ecg"].values()):
+            assert wrong["n"] == 64 and 0.0 <= wrong["reject_rate"] <= 1.0 and set(wrong["by_rendering"]) == {"clean", "photo"}
+            assert wrong["by_rendering"]["clean"]["n"] == 32 and wrong["n_rejected"] == sum(r["n_rejected"] for r in wrong["by_rendering"].values())
+    lines = export.extra_report_lines(report)
+    assert len(lines) == 4 and lines[0].startswith("input check, val, pictures with ECG traces that must not pass (32 ECGs, clean and photo rendering): turned_90 ")
+    assert lines[3].startswith("input check, test, non-ECG images rejected by kind: ") and lines[3].endswith(f"of {gate['n_non_ecg']}")
+    # None of this enters the metadata: the block has the keys it always had.
+    assert set(json.loads((out_model / "model_meta.json").read_text())["input_check"]) == {"task", "threshold", "ecg_pass_rate", "non_ecg_reject_rate", "n_ecg", "n_non_ecg"}
+    # Fewer ECGs behind the turned pages: only those pictures change.
+    fewer = export.export_model(tmp_path / "run" / "best.pt", tmp_path / "model_fewer", num_workers=0, n_boot=0, quality_bar=False, save_logits=False, turned_ecgs=8)
+    assert fewer["input_check_report"]["by_kind"]["n_ecgs_turned_and_two_ecg"] == {"val": 8, "test": 8}
+    assert fewer["input_check_report"]["by_kind"]["test"]["turned"]["turned_180"]["n"] == 16
+    assert {k: r["n"] for k, r in fewer["input_check_report"]["by_kind"]["test"]["non_ecg"].items()} == {k: r["n"] for k, r in by_kind["test"]["non_ecg"].items()}
+    with pytest.raises(ValueError, match="turned_ecgs"):
+        export.export_model(tmp_path / "run" / "best.pt", tmp_path / "model_fewer", num_workers=0, n_boot=0, turned_ecgs=0)
     assert "quality bar for shown predictions was switched off" in meta.notes
     head = {t.key: t for t in meta.tasks}[INPUT_CHECK_TASK]
     assert head.trained and head.calibration["a"] > 0 and head.thresholds is None and head.train_sources == ["synthetic"]

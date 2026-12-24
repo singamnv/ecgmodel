@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { predictResponse, riskBand, sigmoid, validateMeta } from "../meta.js";
+import { APPLIES_NOTE, RHYTHM_GATE_TASKS, SINUS_ONLY_TASKS, predictResponse, riskBand, sigmoid, validateMeta } from "../meta.js";
 import {
   applyOrientation,
   bmpBitsPerPixel,
@@ -309,8 +309,10 @@ try {
   {
     const meta = JSON.parse(readFileSync(join(modelDir, "model_meta.json"), "utf8"));
     let maxProbDiff = 0;
-    for (const r of cases.responses) {
-      const got = predictResponse(meta, r.logits, r.blank);
+    // The cases of the rule about sinus rhythm ECGs bring their own (changed) metadata.
+    const ruleCases = cases.sinus_rule?.cases ?? [];
+    for (const r of [...cases.responses, ...ruleCases]) {
+      const got = predictResponse(r.meta ?? meta, r.logits, r.blank);
       if (JSON.stringify(Object.keys(got)) !== JSON.stringify(Object.keys(r.response))) fail("predictResponse: keys or key order differ");
       const { ecg_page_probability: gotP, ...gotInput } = got.input;
       const { ecg_page_probability: refP, ...refInput } = r.response.input;
@@ -327,6 +329,34 @@ try {
     const states = new Set(cases.responses.map((r) => `${r.response.input.blank}/${r.response.input.ecg_page}/${r.response.input.usable}`));
     if (meta.input_check && states.size < 4) fail(`predictResponse: expected all four input states, saw ${[...states].join(", ")}`);
     console.log(`predictResponse: ${cases.responses.length} logit vectors, identical JSON, max probability difference ${maxProbDiff.toExponential(1)}, input states ${[...states].join(" ")}`);
+
+    // 5b. Estimates that apply only to sinus rhythm ECGs: the constants of ecgai/meta.py and
+    // web/meta.js are the same, and "applies" is the same for metadata in which the rule fires
+    // and does not fire (the responses were compared as whole JSON texts in the loop above).
+    {
+      const rule = cases.sinus_rule ?? { tasks: [], gates: [], note: "", cases: [] };
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      if (!same(rule.tasks, SINUS_ONLY_TASKS)) fail(`SINUS_ONLY_TASKS: Python has ${JSON.stringify(rule.tasks)}, web/meta.js has ${JSON.stringify(SINUS_ONLY_TASKS)}`);
+      if (!same(rule.gates, RHYTHM_GATE_TASKS)) fail(`RHYTHM_GATE_TASKS: Python has ${JSON.stringify(rule.gates)}, web/meta.js has ${JSON.stringify(RHYTHM_GATE_TASKS)}`);
+      if (rule.note !== APPLIES_NOTE) fail(`APPLIES_NOTE: Python has ${JSON.stringify(rule.note)}, web/meta.js has ${JSON.stringify(APPLIES_NOTE)}`);
+      const fired = new Set();
+      const quiet = new Set();
+      for (const c of ruleCases) {
+        const rows = predictResponse(c.meta, c.logits, c.blank).predictions;
+        const out = rows.filter((p) => p.applies === false).map((p) => p.key);
+        const want = c.fires ? SINUS_ONLY_TASKS : [];
+        if (!same(out, want)) fail(`sinus rule, case ${c.name}: rows that do not apply are ${JSON.stringify(out)}, expected ${JSON.stringify(want)}`);
+        if (!rows.every((p) => (p.applies === false ? p.applies_note === APPLIES_NOTE : p.applies === true && !Object.hasOwn(p, "applies_note")))) {
+          fail(`sinus rule, case ${c.name}: "applies" and "applies_note" do not fit together`);
+        }
+        (c.fires ? fired : quiet).add(c.name);
+      }
+      if (fired.size < 2 || quiet.size < 3) fail(`sinus rule: expected cases with and without the rule, got ${[...fired].join(", ")} and ${[...quiet].join(", ")}`);
+      console.log(
+        `sinus rule: constants as in ecgai/meta.py (tasks ${SINUS_ONLY_TASKS.join(", ")}; gates ${RHYTHM_GATE_TASKS.join(", ")}), ` +
+          `${ruleCases.length} responses identical; the rule fires in the cases ${[...fired].join(", ")} and not in ${[...quiet].join(", ")}`,
+      );
+    }
 
     // 6. validateMeta accepts and rejects the same files as ModelMeta.from_dict. The one check
     // that only Python has (task key not in the registry) is marked python_only: accepted here.

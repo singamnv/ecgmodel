@@ -42,8 +42,13 @@ TASKS: tuple[Task, ...] = (
         "target",
         "diagnosis",
         "Acute culprit coronary occlusion on angiography (TIMI flow 0 to 1 before PCI) on an ECG recorded within "
-        "24 hours before the angiogram. Labels come from the open Chongqing ACS dataset, where every patient was "
-        "referred for angiography. The probability is calibrated to that cohort, where about 1 in 10 ECGs is an OMI.",
+        "24 hours before the angiogram (median about 5 hours for the OMI ECGs), so the artery may have been open "
+        "or closed when the ECG was recorded. An artery that reopened before the angiogram counts as negative, "
+        "even with a STEMI diagnosis. This is narrower than the usual OMI definition, which also counts TIMI 2 "
+        "flow and an open culprit artery with a very high troponin. Labels come from the open Chongqing ACS "
+        "dataset, where every patient was referred for angiography. The probability is calibrated to that "
+        "cohort, where about 1 in 10 ECGs is an OMI and most ECGs without OMI had no acute MI. A high value "
+        "mostly means that an acute MI is likely, not that the artery is occluded.",
         ("chongqing", "ptbxl"),
     ),
     Task(
@@ -69,8 +74,8 @@ TASKS: tuple[Task, ...] = (
         "target",
         "diagnosis",
         "LV wall thickness of 1.3 cm or more on echo. This is the structural phenotype shared by HCM and cardiac "
-        "amyloidosis (and by hypertensive heart disease and aortic stenosis). It is a phenocopy screen, not a "
-        "diagnosis of either disease.",
+        "amyloidosis (and by hypertensive heart disease and aortic stenosis). Most cases are hypertension or "
+        "aortic stenosis. It is not a test for HCM or amyloidosis.",
         ("echonext", "mimic_iv_echo"),
     ),
     Task(
@@ -99,7 +104,8 @@ TASKS: tuple[Task, ...] = (
         "Sinus rhythm ECG from a patient with no AF on any earlier ECG, who has AF or flutter on a later ECG "
         "between 30 days and 1 year afterwards. AF within 30 days is left out (usually paroxysmal AF already "
         "present). AF is the ECG machine's reading. Calibrated to patients who had a later ECG at 1 year or "
-        "beyond at the same hospital.",
+        "beyond at the same hospital. Defined only for ECGs in sinus rhythm without pacing. The page does not "
+        "show it when the model flags the ECG for atrial fibrillation, flutter, or paced rhythm.",
         ("mimic_iv_ecg",),
     ),
     Task(
@@ -110,7 +116,8 @@ TASKS: tuple[Task, ...] = (
         "Sinus rhythm ECG from a patient with no AF on any earlier ECG, who has AF or flutter on a later ECG "
         "between 30 days and 5 years afterwards. AF within 30 days is left out (usually paroxysmal AF already "
         "present). AF is the ECG machine's reading. Calibrated to patients who had a later ECG at 5 years or "
-        "beyond at the same hospital.",
+        "beyond at the same hospital. Defined only for ECGs in sinus rhythm without pacing. The page does not "
+        "show it when the model flags the ECG for atrial fibrillation, flutter, or paced rhythm.",
         ("mimic_iv_ecg",),
     ),
     # ---- ECG findings supervised by open data -----------------------------------------
@@ -119,7 +126,8 @@ TASKS: tuple[Task, ...] = (
         "Acute MI (STEMI or NSTEMI)",
         "finding",
         "diagnosis",
-        "Clinical diagnosis of acute myocardial infarction in a patient referred for angiography (Chongqing ACS dataset).",
+        "Clinical diagnosis of acute myocardial infarction in a patient referred for angiography (Chongqing ACS "
+        "dataset). It is the diagnosis the hospital made in that cohort, not a reading of the ECG.",
         ("chongqing",),
     ),
     Task(

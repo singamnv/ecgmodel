@@ -1,5 +1,6 @@
 /**
- * Unit tests for web/format.js (number formatting and band texts). No browser, no Python.
+ * Unit tests for web/format.js (number formatting and band texts) and for the rule in
+ * web/meta.js that says which estimates apply to an ECG. No browser, no Python.
  *
  *   node web/tests/unit.mjs
  *
@@ -12,6 +13,7 @@ import {
   bandCuts,
   bandDetails,
   bandNote,
+  cutExtra,
   extraDigits,
   formatCount,
   formatCut,
@@ -20,7 +22,7 @@ import {
   formatRate,
   formatShare,
 } from "../format.js";
-import { riskBand } from "../meta.js";
+import { APPLIES_NOTE, RHYTHM_GATE_TASKS, SINUS_ONLY_TASKS, predictResponse, riskBand, sinusOnlyRuleFires } from "../meta.js";
 
 function thresholds(sens90, spec90, more = {}) {
   return {
@@ -96,6 +98,7 @@ export function runUnitTests(fail) {
   };
   let wrongOrder = 0;
   let needed = 0;
+  let sameCuts = 0;
   for (let i = 0; i < 20000; i++) {
     const scale = [1, 0.1, 0.01][i % 3];
     const c = random() * scale;
@@ -105,14 +108,120 @@ export function runUnitTests(fail) {
     const extra = extraDigits(p, cuts);
     if (extra > 0) needed++;
     const shownP = formatProbability(p, extra);
+    // The band texts print the cuts with cutExtra(): more decimals when the two would print the same.
+    const digits = cutExtra({ lo: { value: cuts[0] }, hi: { value: cuts[1] } }, extra);
+    if (formatCut(cuts[0], digits) === formatCut(cuts[1], digits) && cuts[0] !== cuts[1]) sameCuts++;
     for (const cut of cuts) {
-      const shownCut = Number.parseFloat(formatCut(cut, extra));
+      const shownCut = Number.parseFloat(formatCut(cut, digits));
       const value = shownP.startsWith("<") ? 0.05 : shownP.startsWith(">") ? 99.95 : Number.parseFloat(shownP);
       if (p < cut ? !(value < shownCut) : !(value >= shownCut)) wrongOrder++;
     }
   }
   equal(wrongOrder, 0, "printed percentage and printed cut in the wrong order (20000 random cases)");
   ok(needed > 100, `the random cases should include many that need an extra digit, found ${needed}`);
+  equal(sameCuts, 0, "two different cuts printed as the same number (20000 random cases)");
+
+  // ---- two cuts that round to the same number get decimals until they differ ----
+  // The cuts of ischemic_sttc in the shipped model. Printed as "15%" and "15%" the texts said
+  // "Intermediate: 15% to below 15%" and listed the same cut line twice.
+  const close = thresholds(0.15485784686550141, 0.1544461437482523);
+  equal(cutExtra(bandCuts(close)), 1, "cutExtra for cuts of 15.44% and 15.49%");
+  equal(cutExtra(bandCuts(close), 3), 3, "cutExtra keeps the digits the row asks for");
+  equal(cutExtra(bandCuts(thresholds(0.13245, 0.35695))), 0, "cutExtra for cuts far apart");
+  equal(cutExtra(bandCuts(thresholds(0.3, 0.3))), 0, "cutExtra for equal cuts");
+  equal(cutExtra(null, 2), 2, "cutExtra without cuts");
+  const closeDetails = bandDetails(close, "diagnosis");
+  equal(closeDetails.bands.map((b) => b.range).join(" | "), "below 15.4% | 15.4% to below 15.5% | 15.5% or above", "ranges for cuts of 15.44% and 15.49%");
+  equal(closeDetails.cuts[0], "15.4% cut: sensitivity 70%, specificity 90%", "first cut line for close cuts");
+  equal(closeDetails.cuts[1], "15.5% cut: sensitivity 90%, specificity 60%", "second cut line for close cuts");
+  equal(bandNote("intermediate", close, "diagnosis"), "Intermediate: between the 15.4% cut and the 15.5% cut.", "intermediate note for close cuts");
+  ok(/^Low: below the 15\.4% cut,/.test(bandNote("low", close, "diagnosis")), "low note for close cuts");
+  ok(/^High: at or above the 15\.5% cut,/.test(bandNote("high", close, "diagnosis")), "high note for close cuts");
+  // The percentage of the row keeps its order with the cuts as they are printed.
+  for (const [prob, band, percent, lo, hi] of [
+    [0.055, "low", "5.5%", "15.4%", "15.5%"],
+    [0.1543, "low", "15%", "15.4%", "15.5%"],
+    [0.1546, "intermediate", "15.46%", "15.44%", "15.49%"],
+    [0.15495, "high", "15.5%", "15.4%", "15.5%"],
+    [0.62, "high", "62%", "15.4%", "15.5%"],
+  ]) {
+    const extra = extraDigits(prob, [0.1544461437482523, 0.15485784686550141]);
+    equal(riskBand(prob, close), band, `band of ${prob} with close cuts`);
+    equal(formatProbability(prob, extra), percent, `percentage of ${prob} with close cuts`);
+    const ranges = bandDetails(close, "diagnosis", extra).bands.map((b) => b.range);
+    equal(ranges[0], `below ${lo}`, `low range next to ${percent}`);
+    equal(ranges[2], `${hi} or above`, `high range next to ${percent}`);
+  }
+
+  // ---- estimates that apply only to sinus rhythm ECGs (the rule of ecgai.meta) ----
+  equal(SINUS_ONLY_TASKS.join(","), "af_risk_1y,af_risk_5y", "SINUS_ONLY_TASKS");
+  equal(RHYTHM_GATE_TASKS.join(","), "afib_flutter,paced", "RHYTHM_GATE_TASKS");
+  equal(
+    APPLIES_NOTE,
+    "This estimate is defined only for sinus rhythm ECGs. The model flags this ECG for atrial fibrillation, flutter, or paced rhythm.",
+    "APPLIES_NOTE",
+  );
+  equal(sinusOnlyRuleFires([{ key: "afib_flutter", band: "high" }]), true, "rule fires on afib_flutter high");
+  equal(sinusOnlyRuleFires([{ key: "paced", band: "high" }, { key: "afib_flutter", band: "low" }]), true, "rule fires on paced high");
+  equal(sinusOnlyRuleFires([{ key: "afib_flutter", band: "intermediate" }, { key: "paced", band: "low" }]), false, "no rule below the high band");
+  equal(sinusOnlyRuleFires([{ key: "afib_flutter", band: null }, { key: "paced", band: null }]), false, "a gate without a band never fires");
+  equal(sinusOnlyRuleFires([{ key: "normal_ecg", band: "high" }, { key: "af_risk_1y", band: "high" }]), false, "other heads never fire the rule");
+  equal(sinusOnlyRuleFires([]), false, "no predictions, no rule");
+
+  // predictResponse: logits [afib_flutter, paced, af_risk_1y, af_risk_5y, normal_ecg], identity calibration.
+  const task = (key, more = {}) => ({
+    key,
+    name: key,
+    group: "rhythm",
+    kind: "diagnosis",
+    description: "",
+    trained: true,
+    calibration: { a: 1, b: 0 },
+    thresholds: thresholds(0.3, 0.6),
+    metrics: null,
+    train_sources: [],
+    ...more,
+  });
+  const ruleMeta = (changes = {}) => ({
+    model_name: "unit",
+    created_utc: "2026-01-01T00:00:00Z",
+    backbone: "none",
+    disclaimer: "test",
+    input_check: null,
+    tasks: ["afib_flutter", "paced", "af_risk_1y", "af_risk_5y", "normal_ecg"].map((key) => task(key, changes[key])),
+  });
+  const up = 3; // sigmoid(3) = 0.95, above the high cut of 0.6
+  const down = -3; // sigmoid(-3) = 0.05, below the low cut of 0.3
+  const applies = (meta, logits) => predictResponse(meta, logits).predictions.map((p) => `${p.key}=${p.applies}`).join(" ");
+  const allApply = "afib_flutter=true paced=true af_risk_1y=true af_risk_5y=true normal_ecg=true";
+  const afRowsOut = "afib_flutter=true paced=true af_risk_1y=false af_risk_5y=false normal_ecg=true";
+  equal(applies(ruleMeta(), [down, down, up, up, up]), allApply, "sinus rhythm: every row applies");
+  equal(applies(ruleMeta(), [up, down, up, up, up]), afRowsOut, "afib_flutter high: the AF risk rows do not apply");
+  equal(applies(ruleMeta(), [down, up, down, down, down]), afRowsOut, "paced high: the AF risk rows do not apply");
+  equal(applies(ruleMeta(), [0, 0, up, up, up]), allApply, "gates in the intermediate band: every row applies");
+  equal(applies(ruleMeta({ afib_flutter: { thresholds: null }, paced: { thresholds: null } }), [up, up, up, up, up]), allApply, "gates without thresholds never fire");
+  equal(
+    applies(ruleMeta({ afib_flutter: { trained: false, calibration: null }, paced: { trained: false, calibration: null } }), [up, up, up, up, up]),
+    "af_risk_1y=true af_risk_5y=true normal_ecg=true",
+    "gates that are not trained never fire",
+  );
+  // Inverted cuts on the gate (sens90 above spec90, as in the shipped model): high is still at or above the larger cut.
+  equal(applies(ruleMeta({ paced: { thresholds: thresholds(0.6, 0.3) } }), [down, up, up, up, up]), afRowsOut, "gate with inverted cuts");
+  const fired = predictResponse(ruleMeta(), [up, down, up, down, up]).predictions;
+  const af1 = fired.find((p) => p.key === "af_risk_1y");
+  const af5 = fired.find((p) => p.key === "af_risk_5y");
+  equal(af1.applies_note, APPLIES_NOTE, "a row that does not apply carries the note");
+  equal(af1.band, "high", "a row that does not apply keeps its band");
+  equal(af5.band, "low", "a row that does not apply keeps its band (low)");
+  ok(Math.abs(af1.probability - 1 / (1 + Math.exp(-3))) < 1e-12, "a row that does not apply keeps its probability");
+  equal(
+    Object.keys(af1).join(","),
+    "key,name,group,kind,description,probability,band,applies,applies_note,metrics,thresholds,train_sources",
+    "keys of a row that does not apply",
+  );
+  const gateRow = fired.find((p) => p.key === "afib_flutter");
+  equal(Object.keys(gateRow).join(","), "key,name,group,kind,description,probability,band,applies,metrics,thresholds,train_sources", "keys of a row that applies");
+  equal(Object.hasOwn(gateRow, "applies_note"), false, "a row that applies has no note");
 
   // ---- band cuts and band texts ----
   const usual = thresholds(0.13245, 0.35695, {

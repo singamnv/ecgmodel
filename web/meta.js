@@ -1,7 +1,8 @@
 /**
  * Model metadata helpers for the browser. Mirrors ecgai/meta.py (ModelMeta.validate, sigmoid,
- * ModelMeta.probabilities, ModelMeta.input_status, ModelMeta.predict_response, risk_band): same
- * checks, same numbers, same output object, same key order. Pure functions, no DOM access.
+ * ModelMeta.probabilities, ModelMeta.input_status, ModelMeta.predict_response, risk_band,
+ * sinus_only_rule_fires): same checks, same numbers, same output object, same key order. Pure
+ * functions, no DOM access.
  * The contract itself (thresholds object, band rule, input check, result object) is written
  * out in the docstring of ecgai/meta.py; web/tests/preprocess_parity.mjs compares the two.
  *
@@ -18,6 +19,14 @@ export const SCHEMA_VERSION = 2;
 export const INPUT_CHECK_TASK = "aux_ecg_page";
 
 export const BANDS = ["low", "intermediate", "high"];
+
+// Estimates that are defined only for ECGs in sinus rhythm without pacing, and the heads that
+// tell that the ECG is not one. The same three values as in ecgai/meta.py (SINUS_ONLY_TASKS,
+// RHYTHM_GATE_TASKS, APPLIES_NOTE); tests/test_serve.py and web/tests/preprocess_parity.mjs
+// compare the two files.
+export const SINUS_ONLY_TASKS = ["af_risk_1y", "af_risk_5y"];
+export const RHYTHM_GATE_TASKS = ["afib_flutter", "paced"];
+export const APPLIES_NOTE = "This estimate is defined only for sinus rhythm ECGs. The model flags this ECG for atrial fibrillation, flutter, or paced rhythm.";
 
 /** A real, finite number. JSON metadata carries numbers, so strings and null do not count. */
 export function isNumber(v) {
@@ -247,14 +256,27 @@ export function inputStatus(meta, probs, blank) {
 }
 
 /**
+ * True when the estimates in SINUS_ONLY_TASKS do not apply to this result: a head in
+ * RHYTHM_GATE_TASKS is in its "high" band. A gate head that is missing (not trained) or has no
+ * band (no thresholds) does not fire the rule. Mirrors sinus_only_rule_fires in ecgai/meta.py.
+ * @param {{key: string, band: string|null}[]} predictions   the predictions of one result
+ */
+export function sinusOnlyRuleFires(predictions) {
+  return predictions.some((p) => RHYTHM_GATE_TASKS.includes(p.key) && p.band === "high");
+}
+
+/**
  * The result object shared with the Python API (ModelMeta.predict_response).
+ * Every prediction carries "applies": false for the new AF estimates when a rhythm head reads
+ * the ECG as atrial fibrillation, flutter or paced rhythm (then with "applies_note"), true
+ * otherwise. Probability and band stay in the entry as the model returned them.
  * @param {object} meta
  * @param {ArrayLike<number>} logits
  * @param {boolean} blank   result of isBlank() for the image the logits came from
  */
 export function predictResponse(meta, logits, blank = false) {
   const probs = probabilities(meta, logits);
-  const predictions = [];
+  const shown = [];
   const unavailable = [];
   meta.tasks.forEach((t, i) => {
     if (t.group === "aux" || t.key === INPUT_CHECK_TASK) return;
@@ -262,18 +284,25 @@ export function predictResponse(meta, logits, blank = false) {
       unavailable.push({ key: t.key, name: t.name, group: t.group, description: t.description });
       return;
     }
-    predictions.push({
+    shown.push({ task: t, probability: probs[i], band: riskBand(probs[i], t.thresholds) });
+  });
+  const gate = sinusOnlyRuleFires(shown.map((s) => ({ key: s.task.key, band: s.band })));
+  const predictions = shown.map(({ task: t, probability, band }) => {
+    const applies = !(gate && SINUS_ONLY_TASKS.includes(t.key));
+    return {
       key: t.key,
       name: t.name,
       group: t.group,
       kind: t.kind,
       description: t.description,
-      probability: probs[i],
-      band: riskBand(probs[i], t.thresholds),
+      probability,
+      band,
+      applies,
+      ...(applies ? {} : { applies_note: APPLIES_NOTE }),
       metrics: t.metrics ?? null,
       thresholds: t.thresholds ?? null,
       train_sources: t.train_sources ?? [],
-    });
+    };
   });
   return {
     model: { name: meta.model_name, created_utc: meta.created_utc, backbone: meta.backbone },

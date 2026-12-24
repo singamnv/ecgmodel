@@ -6,7 +6,10 @@
                         ModelMeta.predict_response(logits, blank). The "input" object of the
                         result says whether the image is usable (not blank, and an ECG page
                         according to the input check); clients must read input.usable before
-                        they use any prediction.
+                        they use any prediction. A prediction with "applies": false carries
+                        "applies_note" with the reason and must not be shown or used either
+                        (the new AF estimates on an ECG that the model reads as atrial
+                        fibrillation, flutter or paced rhythm; see ecgai/meta.py).
                         ?rotate=90|180|270 turns the decoded image clockwise first. Any
                         other value than 0, 90, 180 or 270 is answered with 400.
                         With ?debug=1 the response also carries "debug" (raw logits and
@@ -466,6 +469,8 @@ def create_app(
         rotate: 0, 90, 180 or 270, degrees to turn the image clockwise before it is analyzed.
         Read "input" in the answer first: when input.usable is false the image is blank or was
         not recognised as a 12-lead ECG page, and the predictions should not be used.
+        A prediction with "applies": false does not apply to this ECG and should not be shown
+        or used; "applies_note" says why. Its "probability" and "band" are raw model values.
         """
         # The parameter is read as text, so that every value other than the four allowed ones
         # (also "abc", "90.0", an empty value, or the parameter given twice) gets the same 400

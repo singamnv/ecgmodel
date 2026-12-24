@@ -26,6 +26,13 @@
  *   - a model that returns a non-finite value, a missing runtime file, a script that fails
  *     to load, and a script download that never ends (the startup check),
  *   - missing metric values ("n/a") and a percentage next to a cut that rounds to the same number,
+ *   - estimates that apply only to sinus rhythm ECGs: with placeholder metadata in which a
+ *     rhythm head is always in its high band, the two AF risk rows show no percentage, no band
+ *     and no bar, with the reason, in browser mode and in server mode, and are left out of the
+ *     summary for screen readers; with a rhythm head that is low, has no bands or is not
+ *     trained, they show their percentage and one line that says whom they apply to,
+ *   - a phone-sized window: the page scrolls to a new result (without animation when reduced
+ *     motion is asked for), and the metrics table of an opened row fits its box,
  *   - the sample ECGs (web/samples/): a click on a sample button gives the same result state
  *     as dropping that file, in browser mode, in server mode and on a static host, and the row
  *     is not shown when samples.json is missing or unusable,
@@ -54,6 +61,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { formatCut, formatProbability } from "../format.js";
+import { APPLIES_NOTE, SINUS_ONLY_TASKS } from "../meta.js";
 import { BMP16_ERROR } from "../preprocess.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -116,6 +124,10 @@ const NON_FINITE_ERROR = "The model returned a non-finite output for this image.
 // The small print under the sample buttons (index.html, and "attribution" in samples.json).
 const SAMPLES_CREDIT = "Sample pages are drawn from PTB-XL recordings (Wagner et al., Sci Data 2020, CC BY 4.0).";
 const SAMPLE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" };
+// What the page prints in a row whose estimate does not apply to the ECG, and under the name of
+// the AF risk rows when it does (web/app.js NOT_SHOWN_NOTE and SINUS_SCOPE).
+const NOT_SHOWN_NOTE = "Not shown. This estimate is defined only for sinus rhythm ECGs. The model flags this ECG for atrial fibrillation, flutter, or paced rhythm.";
+const SINUS_SCOPE = "Applies to sinus rhythm ECGs of patients without known atrial fibrillation.";
 
 // Tolerances for lossy formats, on the gray model input (0..255 levels) and on the mean of the
 // normalized tensor. Decoders may round the inverse DCT and the chroma upsampling differently
@@ -374,7 +386,7 @@ async function clickSample(page, file) {
 /** Everything the page shows for a result, as one text: the state around the rows and the rows. The timing line is left out. */
 async function shownResult(page) {
   const { runInfo, ...state } = await panelState(page);
-  const rows = (await renderedRows(page)).rows.map((r) => [r.key, r.percent, r.band, r.note, r.barWidth]);
+  const rows = (await renderedRows(page)).rows.map((r) => [r.key, r.percent, r.band, r.note, r.barWidth, r.barVisible, r.scope, r.applies]);
   return JSON.stringify({ state, rows });
 }
 
@@ -439,6 +451,10 @@ function renderedRows(page) {
       band: li.querySelector(".chip")?.textContent ?? null,
       note: li.querySelector(".row-note")?.textContent ?? null,
       barWidth: li.querySelector(".bar-fill").style.width,
+      barVisible: li.querySelector(".bar").getClientRects().length > 0,
+      scope: li.querySelector(".row-scope")?.textContent ?? null,
+      applies: li.dataset.applies ?? "",
+      hiddenText: li.querySelector("summary .visually-hidden")?.textContent ?? null,
     })),
     unavailable: [...document.querySelectorAll("#rows-unavailable li")].map((li) => li.dataset.key),
   }));
@@ -508,6 +524,7 @@ async function main() {
   const work = mkdtempSync(join(tmpdir(), "ecgai-e2e-"));
   let server = null;
   let staticServer = null;
+  let ruleServer = null;
   let browser = null;
   try {
     // The placeholder model, written for this run. Everything below uses this copy.
@@ -565,6 +582,10 @@ async function main() {
       aux: document.querySelectorAll('[data-key^="aux_"]').length,
       idleRows: document.querySelectorAll(".row[data-key]").length,
       uploadHint: document.querySelector("#dropzone .hint").textContent,
+      pictureRules: [...document.querySelectorAll("#picture-rules li")].map((li) => li.textContent),
+      privacyIds: document.getElementById("privacy-ids").textContent,
+      previewsHint: document.querySelector(".previews-hint").textContent,
+      explainItems: [...document.querySelectorAll(".explain > li")].map((li) => li.textContent.replace(/\s+/g, " ").trim()),
       inputCheckFact: document.querySelector('[data-fact="input check"]')?.textContent ?? "",
       explain: document.querySelector(".explain").textContent,
       appFlag: document.documentElement.dataset.app,
@@ -576,7 +597,52 @@ async function main() {
     check(/sent to this site's server/.test(await serverPage.evaluate(() => document.getElementById("privacy-text").textContent)), "server mode does not say that the image is uploaded");
     check(texts.aux === 0, "aux tasks (among them the hidden input check head) are rendered");
     check(texts.idleRows === expectedRows.length, `expected ${expectedRows.length} rows before any image, found ${texts.idleRows}`);
-    check(/must be upright and show all 12 leads/.test(texts.uploadHint), `the upload box does not say that the page must be upright and show all 12 leads: ${texts.uploadHint}`);
+    check(/PNG, JPEG, WebP, GIF, or BMP, up to 15 MB/.test(texts.uploadHint), `the upload box does not name the file types: ${texts.uploadHint}`);
+    // What the picture must look like, next to the upload box: one line per rule.
+    for (const [what, pattern] of [
+      ["one ECG per picture, with all 12 leads", /^One ECG per picture, with all 12 leads in view\.$/],
+      ["the page fills the picture", /fills the picture\. Crop away desk, window, and wide margins\.$/],
+      ["upright and straight, with the Rotate button", /upright and straight\. Turn a sideways or upside-down page with the Rotate button/],
+      ["10 mm/mV and 25 mm/s", /10 mm\/mV and 25 mm\/s/],
+      ["traces darker than the grid", /traces are clearly darker than the grid/],
+    ]) {
+      check(texts.pictureRules.some((line) => pattern.test(line)), `the rules next to the upload box do not say: ${what} (${JSON.stringify(texts.pictureRules)})`);
+    }
+    check(texts.pictureRules.length === 5, `expected 5 picture rules next to the upload box, found ${texts.pictureRules.length}`);
+    check(/input check may not notice a turned page/.test(texts.previewsHint), `the hint under the previews does not warn about turned pages: ${texts.previewsHint}`);
+    check(/^Crop or cover the patient's name and numbers before you share a picture or send one to a server API\.$/.test(texts.privacyIds), `the privacy note does not ask to cover patient names and numbers: ${texts.privacyIds}`);
+    check(
+      (await serverPage.evaluate(() => document.getElementById("privacy-ids").textContent)) === texts.privacyIds,
+      "server mode dropped the line about patient names and numbers",
+    );
+    // "How to read these numbers": the first item, the new items, and the reasons behind the picture rules.
+    check(
+      texts.explainItems[0] ===
+        "Never tested on a real picture. Every number on this page was measured on ECG pages drawn by a computer from stored signals, some with simulated photo effects. No real photo, scan, or printout from an ECG machine has been tested. Accuracy on your image is unknown.",
+      `the first item of "How to read these numbers" is: ${texts.explainItems[0]}`,
+    );
+    check(
+      texts.explainItems.includes(
+        "Rows are calibrated separately. Each row was calibrated on its own set of ECGs. The occlusion MI percentage can be higher than the acute MI percentage, although every occlusion MI is an acute MI. Do not compare one row with another.",
+      ),
+      "the explanation does not say that rows are calibrated separately",
+    );
+    check(/how many validation ECGs in that band really had the finding/.test(texts.explain) && !/validation ECG images/.test(texts.explain), "the explanation counts images, not ECGs, in the bands");
+    {
+      const last = texts.explainItems.at(-1);
+      for (const [what, pattern] of [
+        ["two ECGs in one picture", /One ECG per picture\. Two ECGs in one picture are not detected/],
+        ["a small page", /fills the picture\. A page that covers half of the picture width or less/],
+        ["rotation of more than about 10 degrees", /More than about 10 degrees of rotation makes the estimates worse/],
+        ["turned pages", /sideways or upside-down page must be turned with the Rotate button\. The input check may not notice a turned page/],
+        ["gain and speed", /10 mm\/mV and 25 mm\/s\. The model does not read the calibration pulse\. Other gains shift the voltage findings, and other speeds weaken the rhythm findings/],
+        ["missing leads", /All 12 leads are in view\. The input check does not reliably notice missing leads/],
+        ["faint traces", /traces are clearly darker than the grid/],
+      ]) {
+        check(pattern.test(last), `the last item of "How to read these numbers" does not cover ${what}: ${last}`);
+      }
+      check(/can pass the check and get worse or wrong estimates without a warning/.test(last), "the last item does not say that a picture can pass the check without a warning");
+    }
     check(/accepted 99\.1% of 4,000 ECG pages/.test(texts.inputCheckFact) && /generated examples/.test(texts.inputCheckFact), `the About section does not describe the input check: ${texts.inputCheckFact}`);
     check(/High can stand next to a percentage of 1% or 2%/.test(texts.explain), "the explanation does not say that High can stand next to a small percentage");
     check(texts.appFlag === "started", "app.js did not set the started flag for the startup check");
@@ -585,6 +651,14 @@ async function main() {
       const idleRows = await renderedRows(page);
       check(!idle.noteVisible && idle.hintVisible && idle.idle && idle.runInfo === "", `unexpected idle state: ${JSON.stringify(idle)}`);
       check(idleRows.rows.every((r) => r.percent === "" && r.band === null && r.note === null), "rows show values before any image");
+      check(idleRows.rows.every((r) => r.applies === "" && r.hiddenText === "no result yet"), "idle rows are marked as not applicable, or do not say 'no result yet'");
+      // The occlusion MI row says what it is calibrated to, also before any image.
+      const omi = idleRows.rows.find((r) => r.key === "omi");
+      check(
+        omi?.scope === "Calibrated to patients sent to angiography, where about 1 in 10 ECGs is an occlusion MI. A high value mostly means that an acute MI is likely.",
+        `the occlusion MI row does not say what it is calibrated to: ${omi?.scope}`,
+      );
+      check(idleRows.rows.filter((r) => r.scope !== null).length === 1, "another row than occlusion MI carries a scope line with the placeholder model");
       check(!(await page.isVisible("#rotate-button")), "the Rotate button is visible before any image");
     }
 
@@ -864,6 +938,7 @@ async function main() {
       check(other.input.ecg_page_probability < meta.input_check.threshold, `${mode} mode: non-ECG image passed the check with ${other.input.ecg_page_probability}`);
       check(state.noteVisible && state.noteTitle === "This does not look like a full 12-lead ECG page." && state.noteKind === "notEcg", `${mode} mode: non-ECG image, the note is ${JSON.stringify(state.noteTitle)}`);
       check(/generated examples/.test(state.noteText) && /can be wrong/.test(state.noteText), `${mode} mode: the note does not say that the check can be wrong: ${state.noteText}`);
+      check(/on its side or is upside down, turn it with the Rotate button/.test(state.noteText), `${mode} mode: the note does not point to the Rotate button for a turned page: ${state.noteText}`);
       check(state.showAnywayVisible, `${mode} mode: a non-ECG image does not offer "Show estimates anyway"`);
       check(rows.rows.every((r) => r.percent === "" && r.band === null && r.note === null && r.barWidth === "0%"), `${mode} mode: a non-ECG image shows percentages or bands`);
       await target.click("#show-anyway");
@@ -963,6 +1038,211 @@ async function main() {
       check(cutsText.includes(`${shownCut}% or above`), `${target.key}: the opened row prints the cut differently from the row (${shownCut}%)`);
       console.log(`percentage next to a cut: ${target.key} shows ${row.percent} with the cut at ${shownCut}% (usual rounding: ${formatProbability(prob)} and ${formatCut(cut)})`);
       await cutPage.close();
+    }
+
+    // Estimates that apply only to sinus rhythm ECGs (ecgai.meta.sinus_only_rule_fires): when a
+    // rhythm head (AF or flutter now, paced rhythm) is in its high band, the two AF risk rows
+    // show no percentage, no band and no bar, and say why. In the placeholder the AF risk heads
+    // are not trained, so reference.py writes copies of its metadata in which they are, and in
+    // which the rhythm heads sit in a fixed band whatever the picture.
+    {
+      const ruleDir = join(work, "sinus_rule");
+      const made = spawnSync(python, [join(here, "reference.py"), "sinus-rule", "--out", ruleDir, "--model-dir", modelDir], { cwd: root, encoding: "utf8" });
+      if (made.status !== 0) throw new Error(`reference.py sinus-rule failed:\n${made.stderr}`);
+      const ruleCases = JSON.parse(readFileSync(join(ruleDir, "cases.json"), "utf8"));
+      const picture = join(fixturesDir, "small.png");
+      const isRisk = (row) => SINUS_ONLY_TASKS.includes(row.key);
+
+      /** Compare the rows and the summary of the result on screen with the rule. `last` is window.__ecgLast of that run. */
+      const checkRule = async (target, label, last, fires) => {
+        const rows = (await renderedRows(target)).rows;
+        const state = await panelState(target);
+        const predictions = last.response.predictions;
+        const risk = rows.filter(isRisk);
+        const riskResults = predictions.filter(isRisk);
+        check(risk.length === SINUS_ONLY_TASKS.length && riskResults.length === SINUS_ONLY_TASKS.length, `${label}: expected ${SINUS_ONLY_TASKS.length} AF risk rows, the page shows ${risk.length}`);
+        check(rows.filter((r) => !isRisk(r)).every((r) => r.percent.endsWith("%") && r.applies === "" && r.barVisible && r.note !== NOT_SHOWN_NOTE), `${label}: a row other than the AF risk rows is not shown as usual`);
+        check(predictions.every((p) => p.applies === !(fires && isRisk(p))), `${label}: "applies" in the result is ${JSON.stringify(predictions.map((p) => [p.key, p.applies]))}`);
+        check(predictions.every((p) => Object.hasOwn(p, "applies_note") === (p.applies === false)), `${label}: "applies_note" stands on a row that applies, or is missing on one that does not`);
+        // The first AF risk head is fixed in its high band by the metadata of these cases.
+        check(riskResults[0]?.band === "high", `${label}: ${riskResults[0]?.key} is not in its high band (${riskResults[0]?.band})`);
+        const summaries = await target.evaluate((keys) => keys.map((key) => document.querySelector(`li[data-key="${key}"] summary`).textContent), SINUS_ONLY_TASKS);
+        if (fires) {
+          for (const r of risk) {
+            check(r.percent === "" && r.band === null && !r.barVisible && r.barWidth === "0%", `${label}: ${r.key} does not apply, but the row shows ${JSON.stringify([r.percent, r.band, r.barVisible, r.barWidth])}`);
+            check(r.note === NOT_SHOWN_NOTE && r.applies === "false" && r.scope === null && r.hiddenText === null, `${label}: ${r.key} does not apply, the row says ${JSON.stringify([r.note, r.applies, r.scope, r.hiddenText])}`);
+          }
+          check(summaries.every((text) => !/\d\s*%/.test(text) && !/High|Intermediate|Low/.test(text)), `${label}: a row that does not apply still prints a number or a band: ${JSON.stringify(summaries)}`);
+          // The result object keeps the raw values; only the page leaves them out.
+          check(riskResults.every((p) => typeof p.probability === "number" && p.band !== null && p.applies_note === APPLIES_NOTE), `${label}: the result dropped the raw values or the note of a row that does not apply`);
+          check(
+            state.announcer.includes(`Analysis complete, ${predictions.length - risk.length} estimates.`) && state.announcer.endsWith(" 2 estimates are not shown, because they do not apply to this ECG."),
+            `${label}: the summary for screen readers is: ${state.announcer}`,
+          );
+          check(riskResults.every((p) => !state.announcer.includes(p.name)), `${label}: the summary for screen readers names a row that is not shown: ${state.announcer}`);
+        } else {
+          for (const r of risk) {
+            check(r.percent.endsWith("%") && r.band !== null && r.barVisible && r.applies === "", `${label}: ${r.key} applies, but the row shows ${JSON.stringify([r.percent, r.band, r.barVisible, r.applies])}`);
+            check(r.scope === SINUS_SCOPE && r.note !== null && r.note !== NOT_SHOWN_NOTE, `${label}: ${r.key} applies, the row says ${JSON.stringify([r.scope, r.note])}`);
+          }
+          check(state.announcer.includes(`Analysis complete, ${predictions.length} estimates.`) && !/not shown/.test(state.announcer), `${label}: the summary for screen readers is: ${state.announcer}`);
+          check(/High band: [^.]*/.exec(state.announcer)?.[0].includes(riskResults[0].name) === true, `${label}: the summary for screen readers does not name ${riskResults[0].key} in the high band: ${state.announcer}`);
+        }
+        return { rows, predictions };
+      };
+
+      // Browser mode, every case: the page gets the changed metadata in place of the placeholder's.
+      const seen = {};
+      for (const [name, { fires }] of Object.entries(ruleCases)) {
+        const changed = JSON.parse(readFileSync(join(ruleDir, name, "model_meta.json"), "utf8"));
+        const rulePage = await openApp(context, `${base}/`, (pg) => pg.route("**/model/model_meta.json", (route) => route.fulfill({ json: changed })));
+        // Before any image the AF risk rows say whom they apply to, and nothing is marked.
+        const idle = (await renderedRows(rulePage)).rows.filter(isRisk);
+        check(idle.length === SINUS_ONLY_TASKS.length && idle.every((r) => r.scope === SINUS_SCOPE && r.applies === "" && r.note === null && r.percent === ""), `sinus rule, case ${name}: the idle AF risk rows are ${JSON.stringify(idle)}`);
+        const last = await chooseFile(rulePage, picture);
+        check(last.input.usable === true, `sinus rule, case ${name}: the test picture did not pass the input check`);
+        seen[name] = await checkRule(rulePage, `sinus rule, case ${name} (browser mode)`, last, fires);
+        if (name === "afib") {
+          // An opened row that does not apply still explains the estimate, without the value of this ECG.
+          await rulePage.click(`li[data-key="${SINUS_ONLY_TASKS[0]}"] summary`);
+          const opened = await rulePage.evaluate((key) => {
+            const li = document.querySelector(`li[data-key="${key}"]`);
+            return { open: li.querySelector("details").open, details: li.querySelector(".row-details").textContent };
+          }, SINUS_ONLY_TASKS[0]);
+          check(opened.open && /Bands/.test(opened.details) && /Training data/.test(opened.details), `sinus rule: the opened row that does not apply shows ${JSON.stringify(opened).slice(0, 200)}`);
+          if (screenshotsDir) await rulePage.screenshot({ path: join(screenshotsDir, "sinus_rule_not_shown.png"), fullPage: true });
+          // A picture the input check turns away: nothing is shown at all, so no row is singled
+          // out. After "Show estimates anyway" the rule holds as for a usable picture.
+          const away = await chooseFile(rulePage, join(fixturesDir, "not_ecg.png"));
+          const withheld = (await renderedRows(rulePage)).rows;
+          check(away.input.usable === false && away.response.predictions.filter(isRisk).every((p) => p.applies === false), "sinus rule: the result of a picture that is not an ECG does not carry the rule");
+          check(withheld.every((r) => r.percent === "" && r.band === null && r.note === null && r.applies === "" && r.hiddenText === "estimate not shown"), `sinus rule: a picture that is not an ECG shows ${JSON.stringify(withheld.filter(isRisk))}`);
+          await rulePage.click("#show-anyway");
+          await checkRule(rulePage, "sinus rule, case afib after \"Show estimates anyway\"", away, true);
+          // The rule is applied to every new result: the same picture again, then turned once.
+          await chooseFile(rulePage, picture);
+          await checkRule(rulePage, "sinus rule, case afib, after a turn with the Rotate button", await rotateOnce(rulePage), true);
+        }
+        check(rulePage.consoleErrors.length === 0, `sinus rule, case ${name}: console errors ${JSON.stringify(rulePage.consoleErrors)}`);
+        await rulePage.close();
+      }
+      // The same picture and the same weights in every case: the AF risk numbers are the same,
+      // the rule alone decides whether they are shown.
+      const riskNumbers = (name) => JSON.stringify(seen[name].predictions.filter(isRisk).map((p) => p.probability));
+      check(Object.keys(seen).every((name) => riskNumbers(name) === riskNumbers("sinus")), "sinus rule: the AF risk numbers differ between the cases");
+      const fired = Object.keys(ruleCases).filter((name) => ruleCases[name].fires);
+      const quiet = Object.keys(ruleCases).filter((name) => !ruleCases[name].fires);
+      check(fired.length >= 2 && quiet.length >= 3, `sinus rule: expected cases with and without the rule, got ${JSON.stringify(ruleCases)}`);
+
+      // Server mode: a second server holds the model of the case "afib". Its answer carries
+      // "applies", the page in server mode draws the same rows as the page in browser mode, and
+      // the API answer for a client is the same object.
+      const rulePort = await freePort();
+      const ruleBase = `http://127.0.0.1:${rulePort}`;
+      ruleServer = startProcess(python, ["-m", "ecgai.serve", "--host", "127.0.0.1", "--port", String(rulePort), "--model-dir", join(ruleDir, "afib"), "--web-dir", webDir]);
+      await waitForHttp(`${ruleBase}/api/health`, ruleServer, "ecgai.serve (sinus rule model)");
+      const api = await serverPredict(ruleBase, "small.png", readFileSync(picture), "image/png");
+      const apiRisk = api.predictions.filter(isRisk);
+      check(apiRisk.length === SINUS_ONLY_TASKS.length && apiRisk.every((p) => p.applies === false && p.applies_note === APPLIES_NOTE && typeof p.probability === "number" && p.band !== null), `sinus rule: /api/predict answers ${JSON.stringify(apiRisk.map((p) => [p.key, p.applies, p.applies_note, p.band]))}`);
+      check(api.predictions.filter((p) => !isRisk(p)).every((p) => p.applies === true && !Object.hasOwn(p, "applies_note")), "sinus rule: /api/predict marks another row as not applicable");
+      const appliesOf = (predictions) => JSON.stringify(predictions.map((p) => [p.key, p.applies, p.applies_note ?? null]));
+      check(appliesOf(api.predictions) === appliesOf(seen.afib.predictions), "sinus rule: /api/predict and the browser disagree on which rows apply");
+      const ruleServerPage = await openApp(context, `${ruleBase}/?server=1`);
+      const viaServer = await chooseFile(ruleServerPage, picture);
+      check(viaServer.mode === "server", "sinus rule: the second page is not in server mode");
+      const serverSeen = await checkRule(ruleServerPage, "sinus rule, case afib (server mode)", viaServer, true);
+      const shownAs = (rows) => JSON.stringify(rows.filter(isRisk).map((r) => [r.key, r.percent, r.band, r.note, r.barVisible, r.scope, r.applies]));
+      check(shownAs(serverSeen.rows) === shownAs(seen.afib.rows), "sinus rule: server mode draws the AF risk rows differently from browser mode");
+      check(ruleServerPage.consoleErrors.length === 0, `sinus rule, server mode: console errors ${JSON.stringify(ruleServerPage.consoleErrors)}`);
+      await ruleServerPage.close();
+      await stopProcess(ruleServer);
+      ruleServer = null;
+      console.log(
+        `sinus rule: AF risk rows not shown (no percentage, band or bar, with the reason) in the cases ${fired.join(", ")}, in browser mode and server mode; ` +
+          `shown with the line about sinus rhythm in the cases ${quiet.join(", ")}; /api/predict carries "applies" and "applies_note"`,
+      );
+    }
+
+    // A phone-sized window: the result starts far below the button that was tapped, so the page
+    // scrolls to it. With reduced motion the scroll is not animated. A turn with the Rotate
+    // button does not scroll: the user is looking at the preview.
+    for (const reducedMotion of ["reduce", "no-preference"]) {
+      const phone = await browser.newContext({ viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion });
+      const phonePage = await openApp(phone, `${base}/`, (pg) =>
+        pg.addInitScript(() => {
+          window.__scrolls = [];
+          const original = Element.prototype.scrollIntoView;
+          Element.prototype.scrollIntoView = function (options) {
+            window.__scrolls.push({ id: this.id, behavior: options?.behavior ?? null });
+            return original.call(this, options);
+          };
+        }),
+      );
+      const place = () =>
+        phonePage.evaluate(() => {
+          const title = document.getElementById("results-title").getBoundingClientRect();
+          return { top: title.top, bottom: title.bottom, height: window.innerHeight, scrollY: window.scrollY, scrolls: window.__scrolls, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+        });
+      const before = await place();
+      check(before.top > before.height, `phone, ${reducedMotion}: the results heading is already in view before any image (top ${before.top})`);
+      await chooseFile(phonePage, join(fixturesDir, "small.png"));
+      await phonePage.waitForFunction(() => {
+        const title = document.getElementById("results-title").getBoundingClientRect();
+        return title.top >= 0 && title.bottom <= window.innerHeight;
+      }, null, { timeout: 10000 }).catch(() => {});
+      const after = await place();
+      check(after.top >= 0 && after.bottom <= after.height && after.scrollY > 0, `phone, ${reducedMotion}: after the run the results heading is at ${Math.round(after.top)} px in a window of ${after.height} px`);
+      check(after.scrolls.length === 1 && after.scrolls[0].behavior === (reducedMotion === "reduce" ? "auto" : "smooth"), `phone, ${reducedMotion}: the scroll calls were ${JSON.stringify(after.scrolls)}`);
+      check(after.overflow <= 0, `phone, ${reducedMotion}: the page is ${after.overflow} px wider than the window`);
+      await rotateOnce(phonePage);
+      const turned = await place();
+      check(turned.scrolls.length === after.scrolls.length, `phone, ${reducedMotion}: a turn with the Rotate button scrolled the page (${JSON.stringify(turned.scrolls)})`);
+      if (reducedMotion === "reduce") {
+        if (screenshotsDir) await phonePage.screenshot({ path: join(screenshotsDir, "phone_after_run.png") });
+        console.log(`phone window (390 x 664): the results heading moves from ${Math.round(before.top)} px to ${Math.round(after.top)} px after a run; scroll "${after.scrolls[0]?.behavior}" with reduced motion, "smooth" without`);
+      }
+      await phone.close();
+    }
+
+    // Desktop window: nothing scrolls (the results are next to the upload box), and the metrics
+    // table of an opened row fits its box. Before, long names of evaluation sets pushed the
+    // columns "ECGs" and "Positives" out of sight.
+    {
+      const changed = structuredClone(meta);
+      for (const t of changed.tasks) {
+        if (t.trained && t.metrics?.test_clean) t.metrics = { ...t.metrics, test_varied: { ...t.metrics.test_clean } };
+      }
+      const widePage = await openApp(context, `${base}/`, (pg) =>
+        pg.route("**/model/model_meta.json", (route) => route.fulfill({ json: changed })).then(() =>
+          pg.addInitScript(() => {
+            window.__scrolls = 0;
+            const original = Element.prototype.scrollIntoView;
+            Element.prototype.scrollIntoView = function (options) {
+              window.__scrolls += 1;
+              return original.call(this, options);
+            };
+          }),
+        ),
+      );
+      await chooseFile(widePage, join(fixturesDir, "small.png"));
+      const tables = await widePage.evaluate(() => {
+        for (const details of document.querySelectorAll(".row details")) details.open = true;
+        return {
+          scrolls: window.__scrolls,
+          scrollY: window.scrollY,
+          tables: [...document.querySelectorAll(".row .table-wrap")].map((wrap) => {
+            const box = wrap.getBoundingClientRect();
+            const last = wrap.querySelector("thead th:last-child").getBoundingClientRect();
+            return { key: wrap.closest("li").dataset.key, scrollWidth: wrap.scrollWidth, clientWidth: wrap.clientWidth, lastColumnInside: last.right <= box.right + 0.5, rows: wrap.querySelectorAll("tbody tr").length, names: [...wrap.querySelectorAll("tbody th")].map((th) => th.textContent) };
+          }),
+        };
+      });
+      check(tables.scrolls === 0 && tables.scrollY === 0, `desktop window: the page scrolled after a run (${tables.scrolls} calls, scrollY ${tables.scrollY})`);
+      check(tables.tables.length > 0 && tables.tables.some((t) => t.names.includes("Test, varied pages (rare layouts, gains and speeds)")), "desktop window: no metrics table with the long evaluation set name was found");
+      const cut = tables.tables.filter((t) => t.scrollWidth > t.clientWidth || !t.lastColumnInside);
+      check(cut.length === 0, `desktop window: the metrics table is cut off in ${cut.length} rows, for example ${JSON.stringify(cut[0])}`);
+      console.log(`desktop window (1280 x 900): ${tables.tables.length} metrics tables fit their box (widest content ${Math.max(...tables.tables.map((t) => t.scrollWidth))} px in ${tables.tables[0]?.clientWidth} px), no scroll after a run`);
+      await widePage.close();
     }
 
     // Server mode when the server builds another picture than this browser (here: its answer is
@@ -1298,6 +1578,7 @@ async function main() {
     if (browser) await browser.close();
     await stopProcess(server);
     await stopProcess(staticServer);
+    await stopProcess(ruleServer);
     rmSync(work, { recursive: true, force: true });
   }
 }

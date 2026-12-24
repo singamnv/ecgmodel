@@ -1,0 +1,1540 @@
+{
+ "created_utc": "2026-12-24T19:09:35Z",
+ "what": "Stress test of scripts/stress_test.py: the same ECGs drawn with one change at a time. All pictures are generated; no real photograph.",
+ "model": {
+  "name": "image_cpu_convnext_atto",
+  "created_utc": "2026-12-24T18:54:24Z",
+  "backbone": "convnext_atto",
+  "sha256": "0bcc1a4eee4e0521e94fcef89fa4817aa0c44f8aba166c28945d253c736a52b3"
+ },
+ "input_check": {
+  "task": "aux_ecg_page",
+  "threshold": 0.9390028226299523
+ },
+ "limit": null,
+ "samples": {
+  "main": {
+   "seed": 20261224,
+   "n": 370,
+   "ptbxl": {
+    "n": 200,
+    "n_pos": {"afib_flutter": 49, "lbbb": 38, "mi_any": 67, "normal_ecg": 69}
+   },
+   "chongqing": {
+    "n": 170,
+    "n_pos": {"omi": 60}
+   }
+  },
+  "second": {
+   "seed": 20261225,
+   "n": 228,
+   "ptbxl": {
+    "n": 228,
+    "n_pos": {"lvh": 73, "low_voltage": 18, "av_block_1": 47}
+   },
+   "experiments": [
+    "baseline",
+    "gain10_nopulse",
+    "gain5_pulse",
+    "gain5_nopulse",
+    "gain20_pulse",
+    "gain20_nopulse",
+    "speed50_pulse",
+    "speed50_nopulse"
+   ]
+  }
+ },
+ "main_heads": [
+  {
+   "head": "afib_flutter",
+   "short": "AF",
+   "dataset": "ptbxl",
+   "trained": true
+  },
+  {
+   "head": "lbbb",
+   "short": "LBBB",
+   "dataset": "ptbxl",
+   "trained": true
+  },
+  {
+   "head": "mi_any",
+   "short": "MI",
+   "dataset": "ptbxl",
+   "trained": true
+  },
+  {
+   "head": "normal_ecg",
+   "short": "Normal",
+   "dataset": "ptbxl",
+   "trained": true
+  },
+  {
+   "head": "omi",
+   "short": "OMI",
+   "dataset": "chongqing",
+   "trained": true
+  }
+ ],
+ "second_heads": [
+  {
+   "head": "lvh",
+   "dataset": "ptbxl",
+   "trained": true
+  },
+  {
+   "head": "low_voltage",
+   "dataset": "ptbxl",
+   "trained": true
+  },
+  {
+   "head": "av_block_1",
+   "dataset": "ptbxl",
+   "trained": true
+  }
+ ],
+ "bootstrap": {
+  "n_resamples": 1000,
+  "seed": 7,
+  "interval": "2.5 to 97.5 percentile"
+ },
+ "units": "auroc and shares are fractions (0 to 1); *_points are percentage points of the calibrated probability",
+ "rule": {
+  "pass_rate_min": 0.5,
+  "auroc_drop_max": 0.05,
+  "mean_abs_shift_points_max": 10.0,
+  "mean_shift_points_max": 5.0,
+  "text": "The rule uses the five main heads (afib_flutter, lbbb, mi_any, normal_ecg on PTB-XL, omi on Chongqing) and compares each experiment with the baseline page of the same ECGs. Accepted: at least 50% of the pictures pass the input check. Accuracy kept: the largest AUROC drop is at most 0.05, the largest mean absolute shift of the calibrated probability is below 10 points, and no mean shift reaches 5 points up or down. A: accepted and accuracy kept. B: not accepted (the input check stops most pictures; accuracy_kept says whether the numbers held anyway). C: accepted but accuracy not kept. ref: the baseline."
+ },
+ "experiments": [
+  {
+   "name": "baseline",
+   "description": "Clean page (reference)",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9865,
+    "ptbxl": 0.99,
+    "chongqing": 0.9824
+   },
+   "second_sample": {
+    "n_pictures": 228,
+    "input_check_pass": 0.9912,
+    "max_auroc_drop": 0.0,
+    "max_auroc_drop_head": "lvh",
+    "max_mean_shift_points": 0.0,
+    "max_mean_shift_head": "lvh",
+    "max_mean_abs_shift_points": 0.0,
+    "accuracy_kept": null
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9846, "auroc_change": 0.0, "auroc_change_ci95": [0.0, 0.0], "auroc_passed_only": 0.9844, "mean_shift_points": 0.0, "mean_abs_shift_points": 0.0, "mean_p_pos_points": 77.67, "mean_p_neg_points": 1.88, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0199, "band_changed": 0.0},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9956, "auroc_change": 0.0, "auroc_change_ci95": [0.0, 0.0], "auroc_passed_only": 0.9959, "mean_shift_points": 0.0, "mean_abs_shift_points": 0.0, "mean_p_pos_points": 73.81, "mean_p_neg_points": 0.36, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.0},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9484, "auroc_change": 0.0, "auroc_change_ci95": [0.0, 0.0], "auroc_passed_only": 0.9473, "mean_shift_points": 0.0, "mean_abs_shift_points": 0.0, "mean_p_pos_points": 64.13, "mean_p_neg_points": 8.44, "pos_in_high_band": 0.8806, "pos_in_low_band": 0.1194, "neg_in_high_band": 0.126, "band_changed": 0.0},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.99, "auroc_change": 0.0, "auroc_change_ci95": [0.0, 0.0], "auroc_passed_only": 0.9898, "mean_shift_points": 0.0, "mean_abs_shift_points": 0.0, "mean_p_pos_points": 79.97, "mean_p_neg_points": 5.63, "pos_in_high_band": 0.8116, "pos_in_low_band": 0.058, "neg_in_high_band": 0.0154, "band_changed": 0.0},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.907, "auroc_change": 0.0, "auroc_change_ci95": [0.0, 0.0], "auroc_passed_only": 0.9062, "mean_shift_points": 0.0, "mean_abs_shift_points": 0.0, "mean_p_pos_points": 33.55, "mean_p_neg_points": 8.17, "pos_in_high_band": 0.6667, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.1, "band_changed": 0.0},
+    "lvh": {"sample": "second", "dataset": "ptbxl", "n": 225, "n_pos": 73, "auroc": 0.938, "auroc_change": 0.0, "auroc_change_ci95": [0.0, 0.0], "auroc_passed_only": 0.9393, "mean_shift_points": 0.0, "mean_abs_shift_points": 0.0, "mean_p_pos_points": 49.35, "mean_p_neg_points": 3.43, "pos_in_high_band": 0.8082, "pos_in_low_band": 0.1233, "neg_in_high_band": 0.0724, "band_changed": 0.0},
+    "low_voltage": {"sample": "second", "dataset": "ptbxl", "n": 228, "n_pos": 18, "auroc": 0.9418, "auroc_change": 0.0, "auroc_change_ci95": [0.0, 0.0], "auroc_passed_only": 0.9412, "mean_shift_points": 0.0, "mean_abs_shift_points": 0.0, "mean_p_pos_points": 6.08, "mean_p_neg_points": 0.86, "pos_in_high_band": null, "pos_in_low_band": null, "neg_in_high_band": null, "band_changed": null},
+    "av_block_1": {"sample": "second", "dataset": "ptbxl", "n": 224, "n_pos": 47, "auroc": 0.9565, "auroc_change": 0.0, "auroc_change_ci95": [0.0, 0.0], "auroc_passed_only": 0.9573, "mean_shift_points": 0.0, "mean_abs_shift_points": 0.0, "mean_p_pos_points": 45.4, "mean_p_neg_points": 3.52, "pos_in_high_band": 0.8298, "pos_in_low_band": 0.0638, "neg_in_high_band": 0.0904, "band_changed": 0.0}
+   },
+   "max_auroc_drop": 0.0,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": 0.0,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 0.0,
+   "accuracy_kept": null,
+   "class": "ref"
+  },
+  {
+   "name": "rot5",
+   "description": "Rotated 5 degrees",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9946,
+    "ptbxl": 0.995,
+    "chongqing": 0.9941
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.99, "auroc_change": 0.0054, "auroc_change_ci95": [-0.0017, 0.0155], "auroc_passed_only": 0.9898, "mean_shift_points": -0.08, "mean_abs_shift_points": 2.71, "mean_p_pos_points": 75.67, "mean_p_neg_points": 2.42, "pos_in_high_band": 0.898, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0331, "band_changed": 0.07},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9985, "auroc_change": 0.0029, "auroc_change_ci95": [-0.0003, 0.0097], "auroc_passed_only": 0.9985, "mean_shift_points": 0.4, "mean_abs_shift_points": 1.17, "mean_p_pos_points": 75.15, "mean_p_neg_points": 0.54, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.065},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9503, "auroc_change": 0.0019, "auroc_change_ci95": [-0.0121, 0.0174], "auroc_passed_only": 0.9497, "mean_shift_points": -0.3, "mean_abs_shift_points": 4.81, "mean_p_pos_points": 62.79, "mean_p_neg_points": 8.24, "pos_in_high_band": 0.8806, "pos_in_low_band": 0.1045, "neg_in_high_band": 0.1102, "band_changed": 0.04},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9857, "auroc_change": -0.0042, "auroc_change_ci95": [-0.0099, -0.0002], "auroc_passed_only": 0.9856, "mean_shift_points": -0.13, "mean_abs_shift_points": 3.1, "mean_p_pos_points": 79.12, "mean_p_neg_points": 5.92, "pos_in_high_band": 0.7971, "pos_in_low_band": 0.087, "neg_in_high_band": 0.0308, "band_changed": 0.05},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9156, "auroc_change": 0.0086, "auroc_change_ci95": [-0.0142, 0.0319], "auroc_passed_only": 0.9149, "mean_shift_points": 1.3, "mean_abs_shift_points": 3.82, "mean_p_pos_points": 36.05, "mean_p_neg_points": 8.82, "pos_in_high_band": 0.7667, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.1182, "band_changed": 0.1471}
+   },
+   "max_auroc_drop": 0.0042,
+   "max_auroc_drop_head": "normal_ecg",
+   "max_mean_shift_points": 1.3,
+   "max_mean_shift_head": "omi",
+   "max_mean_abs_shift_points": 4.81,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "rot10",
+   "description": "Rotated 10 degrees",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9865,
+    "ptbxl": 0.985,
+    "chongqing": 0.9882
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9804, "auroc_change": -0.0042, "auroc_change_ci95": [-0.0148, 0.0077], "auroc_passed_only": 0.9806, "mean_shift_points": -4.6, "mean_abs_shift_points": 7.4, "mean_p_pos_points": 57.09, "mean_p_neg_points": 2.47, "pos_in_high_band": 0.7755, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0331, "band_changed": 0.145},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9955, "auroc_change": -0.0002, "auroc_change_ci95": [-0.005, 0.005], "auroc_passed_only": 0.9957, "mean_shift_points": 0.06, "mean_abs_shift_points": 2.05, "mean_p_pos_points": 72.15, "mean_p_neg_points": 0.82, "pos_in_high_band": 0.9474, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.13},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9431, "auroc_change": -0.0053, "auroc_change_ci95": [-0.0257, 0.0138], "auroc_passed_only": 0.9408, "mean_shift_points": -0.93, "mean_abs_shift_points": 7.17, "mean_p_pos_points": 59.79, "mean_p_neg_points": 8.82, "pos_in_high_band": 0.8507, "pos_in_low_band": 0.1194, "neg_in_high_band": 0.1181, "band_changed": 0.08},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9773, "auroc_change": -0.0127, "auroc_change_ci95": [-0.026, -0.0032], "auroc_passed_only": 0.9767, "mean_shift_points": -1.08, "mean_abs_shift_points": 4.36, "mean_p_pos_points": 75.92, "mean_p_neg_points": 6.18, "pos_in_high_band": 0.7101, "pos_in_low_band": 0.087, "neg_in_high_band": 0.0154, "band_changed": 0.075},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9044, "auroc_change": -0.0026, "auroc_change_ci95": [-0.0296, 0.0243], "auroc_passed_only": 0.9028, "mean_shift_points": 0.5, "mean_abs_shift_points": 5.11, "mean_p_pos_points": 33.69, "mean_p_neg_points": 8.87, "pos_in_high_band": 0.65, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.1, "band_changed": 0.2412}
+   },
+   "max_auroc_drop": 0.0127,
+   "max_auroc_drop_head": "normal_ecg",
+   "max_mean_shift_points": -4.6,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 7.4,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "rot15",
+   "description": "Rotated 15 degrees",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9432,
+    "ptbxl": 0.94,
+    "chongqing": 0.9471
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9188, "auroc_change": -0.0658, "auroc_change_ci95": [-0.0986, -0.0366], "auroc_passed_only": 0.9169, "mean_shift_points": -10.62, "mean_abs_shift_points": 14.18, "mean_p_pos_points": 30.8, "mean_p_neg_points": 3.02, "pos_in_high_band": 0.5102, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0265, "band_changed": 0.29},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9925, "auroc_change": -0.0031, "auroc_change_ci95": [-0.0106, 0.0048], "auroc_passed_only": 0.993, "mean_shift_points": 1.17, "mean_abs_shift_points": 3.45, "mean_p_pos_points": 71.76, "mean_p_neg_points": 2.28, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.037, "band_changed": 0.4},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9052, "auroc_change": -0.0432, "auroc_change_ci95": [-0.0778, -0.0112], "auroc_passed_only": 0.9039, "mean_shift_points": -2.36, "mean_abs_shift_points": 12.03, "mean_p_pos_points": 50.3, "mean_p_neg_points": 11.76, "pos_in_high_band": 0.8358, "pos_in_low_band": 0.1642, "neg_in_high_band": 0.1654, "band_changed": 0.135},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9652, "auroc_change": -0.0247, "auroc_change_ci95": [-0.0437, -0.0103], "auroc_passed_only": 0.9625, "mean_shift_points": -5.22, "mean_abs_shift_points": 9.24, "mean_p_pos_points": 62.47, "mean_p_neg_points": 7.02, "pos_in_high_band": 0.5217, "pos_in_low_band": 0.2899, "neg_in_high_band": 0.0154, "band_changed": 0.155},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8811, "auroc_change": -0.0259, "auroc_change_ci95": [-0.0672, 0.013], "auroc_passed_only": 0.888, "mean_shift_points": 2.23, "mean_abs_shift_points": 8.18, "mean_p_pos_points": 32.84, "mean_p_neg_points": 12.01, "pos_in_high_band": 0.65, "pos_in_low_band": 0.0, "neg_in_high_band": 0.1182, "band_changed": 0.4176}
+   },
+   "max_auroc_drop": 0.0658,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": -10.62,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 14.18,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "rot20",
+   "description": "Rotated 20 degrees",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.7243,
+    "ptbxl": 0.72,
+    "chongqing": 0.7294
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.8347, "auroc_change": -0.1499, "auroc_change_ci95": [-0.2064, -0.1005], "auroc_passed_only": 0.837, "mean_shift_points": -14.6, "mean_abs_shift_points": 18.9, "mean_p_pos_points": 13.44, "mean_p_neg_points": 3.38, "pos_in_high_band": 0.2041, "pos_in_low_band": 0.0816, "neg_in_high_band": 0.0265, "band_changed": 0.435},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9761, "auroc_change": -0.0195, "auroc_change_ci95": [-0.0426, -0.0002], "auroc_passed_only": 0.9969, "mean_shift_points": -2.09, "mean_abs_shift_points": 6.09, "mean_p_pos_points": 53.85, "mean_p_neg_points": 2.46, "pos_in_high_band": 0.8421, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0185, "band_changed": 0.61},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.827, "auroc_change": -0.1214, "auroc_change_ci95": [-0.1756, -0.073], "auroc_passed_only": 0.83, "mean_shift_points": -0.87, "mean_abs_shift_points": 18.23, "mean_p_pos_points": 43.36, "mean_p_neg_points": 17.57, "pos_in_high_band": 0.7612, "pos_in_low_band": 0.2388, "neg_in_high_band": 0.315, "band_changed": 0.245},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9437, "auroc_change": -0.0463, "auroc_change_ci95": [-0.0762, -0.0212], "auroc_passed_only": 0.9438, "mean_shift_points": -5.85, "mean_abs_shift_points": 15.77, "mean_p_pos_points": 52.3, "mean_p_neg_points": 11.37, "pos_in_high_band": 0.1739, "pos_in_low_band": 0.3333, "neg_in_high_band": 0.0, "band_changed": 0.29},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.7644, "auroc_change": -0.1426, "auroc_change_ci95": [-0.2072, -0.0842], "auroc_passed_only": 0.8265, "mean_shift_points": 0.77, "mean_abs_shift_points": 11.19, "mean_p_pos_points": 24.87, "mean_p_neg_points": 14.09, "pos_in_high_band": 0.4333, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.1636, "band_changed": 0.5412}
+   },
+   "max_auroc_drop": 0.1499,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": -14.6,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 18.9,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "rot30",
+   "description": "Rotated 30 degrees",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.0,
+    "ptbxl": 0.0,
+    "chongqing": 0.0
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.7123, "auroc_change": -0.2723, "auroc_change_ci95": [-0.352, -0.1976], "auroc_passed_only": null, "mean_shift_points": -13.09, "mean_abs_shift_points": 22.09, "mean_p_pos_points": 9.64, "mean_p_neg_points": 6.61, "pos_in_high_band": 0.0204, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.875},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.7926, "auroc_change": -0.2031, "auroc_change_ci95": [-0.2875, -0.1267], "auroc_passed_only": null, "mean_shift_points": -7.72, "mean_abs_shift_points": 16.04, "mean_p_pos_points": 11.58, "mean_p_neg_points": 5.42, "pos_in_high_band": 0.2368, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.845},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.6753, "auroc_change": -0.2731, "auroc_change_ci95": [-0.3448, -0.2011], "auroc_passed_only": null, "mean_shift_points": -1.16, "mean_abs_shift_points": 26.75, "mean_p_pos_points": 29.66, "mean_p_neg_points": 24.23, "pos_in_high_band": 0.806, "pos_in_low_band": 0.1045, "neg_in_high_band": 0.5669, "band_changed": 0.47},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.7837, "auroc_change": -0.2062, "auroc_change_ci95": [-0.2716, -0.1439], "auroc_passed_only": null, "mean_shift_points": -7.16, "mean_abs_shift_points": 29.38, "mean_p_pos_points": 30.76, "mean_p_neg_points": 20.71, "pos_in_high_band": 0.0, "pos_in_low_band": 0.9275, "neg_in_high_band": 0.0, "band_changed": 0.35},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.6436, "auroc_change": -0.2633, "auroc_change_ci95": [-0.3504, -0.1695], "auroc_passed_only": null, "mean_shift_points": -0.96, "mean_abs_shift_points": 14.37, "mean_p_pos_points": 18.04, "mean_p_neg_points": 15.15, "pos_in_high_band": 0.1333, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0545, "band_changed": 0.7529}
+   },
+   "max_auroc_drop": 0.2731,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -13.09,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 29.38,
+   "accuracy_kept": false,
+   "class": "B"
+  },
+  {
+   "name": "rot90",
+   "description": "Turned 90 degrees",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.0,
+    "ptbxl": 0.0,
+    "chongqing": 0.0
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.6166, "auroc_change": -0.368, "auroc_change_ci95": [-0.4551, -0.2861], "auroc_passed_only": null, "mean_shift_points": -16.85, "mean_abs_shift_points": 21.15, "mean_p_pos_points": 4.14, "mean_p_neg_points": 3.42, "pos_in_high_band": 0.0, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0, "band_changed": 0.81},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.5398, "auroc_change": -0.4558, "auroc_change_ci95": [-0.5582, -0.3461], "auroc_passed_only": null, "mean_shift_points": -8.23, "mean_abs_shift_points": 17.37, "mean_p_pos_points": 6.78, "mean_p_neg_points": 5.92, "pos_in_high_band": 0.0526, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.875},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.5214, "auroc_change": -0.427, "auroc_change_ci95": [-0.5123, -0.3424], "auroc_passed_only": null, "mean_shift_points": 8.94, "mean_abs_shift_points": 33.4, "mean_p_pos_points": 37.85, "mean_p_neg_points": 36.05, "pos_in_high_band": 0.7313, "pos_in_low_band": 0.2388, "neg_in_high_band": 0.6457, "band_changed": 0.485},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.5003, "auroc_change": -0.4896, "auroc_change_ci95": [-0.5745, -0.4092], "auroc_passed_only": null, "mean_shift_points": -26.84, "mean_abs_shift_points": 31.28, "mean_p_pos_points": 4.12, "mean_p_neg_points": 4.81, "pos_in_high_band": 0.0, "pos_in_low_band": 1.0, "neg_in_high_band": 0.0, "band_changed": 0.35},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.5653, "auroc_change": -0.3417, "auroc_change_ci95": [-0.44, -0.2461], "auroc_passed_only": null, "mean_shift_points": -8.32, "mean_abs_shift_points": 13.99, "mean_p_pos_points": 9.53, "mean_p_neg_points": 8.43, "pos_in_high_band": 0.0, "pos_in_low_band": 0.2833, "neg_in_high_band": 0.0273, "band_changed": 0.6176}
+   },
+   "max_auroc_drop": 0.4896,
+   "max_auroc_drop_head": "normal_ecg",
+   "max_mean_shift_points": -26.84,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 33.4,
+   "accuracy_kept": false,
+   "class": "B"
+  },
+  {
+   "name": "rot180",
+   "description": "Upside down (180 degrees)",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.0027,
+    "ptbxl": 0.0,
+    "chongqing": 0.0059
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.7828, "auroc_change": -0.2018, "auroc_change_ci95": [-0.2699, -0.1369], "auroc_passed_only": null, "mean_shift_points": 5.74, "mean_abs_shift_points": 22.25, "mean_p_pos_points": 48.88, "mean_p_neg_points": 18.82, "pos_in_high_band": 0.6531, "pos_in_low_band": 0.0, "neg_in_high_band": 0.2583, "band_changed": 0.74},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.8559, "auroc_change": -0.1397, "auroc_change_ci95": [-0.2099, -0.0785], "auroc_passed_only": null, "mean_shift_points": -12.71, "mean_abs_shift_points": 13.42, "mean_p_pos_points": 5.68, "mean_p_neg_points": 0.65, "pos_in_high_band": 0.0789, "pos_in_low_band": 0.1053, "neg_in_high_band": 0.0, "band_changed": 0.475},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.3532, "auroc_change": -0.5953, "auroc_change_ci95": [-0.6882, -0.5022], "auroc_passed_only": null, "mean_shift_points": 61.09, "mean_abs_shift_points": 64.46, "mean_p_pos_points": 84.12, "mean_p_neg_points": 91.3, "pos_in_high_band": 1.0, "pos_in_low_band": 0.0, "neg_in_high_band": 0.9843, "band_changed": 0.6},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.5293, "auroc_change": -0.4606, "auroc_change_ci95": [-0.5386, -0.3765], "auroc_passed_only": null, "mean_shift_points": -30.88, "mean_abs_shift_points": 31.12, "mean_p_pos_points": 0.5, "mean_p_neg_points": 0.53, "pos_in_high_band": 0.0, "pos_in_low_band": 1.0, "neg_in_high_band": 0.0, "band_changed": 0.35},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.6524, "auroc_change": -0.2545, "auroc_change_ci95": [-0.3481, -0.1671], "auroc_passed_only": null, "mean_shift_points": 5.82, "mean_abs_shift_points": 15.27, "mean_p_pos_points": 27.29, "mean_p_neg_points": 20.58, "pos_in_high_band": 0.5167, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.2273, "band_changed": 0.6941}
+   },
+   "max_auroc_drop": 0.5953,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 61.09,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 64.46,
+   "accuracy_kept": false,
+   "class": "B"
+  },
+  {
+   "name": "rot270",
+   "description": "Turned 270 degrees",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.0,
+    "ptbxl": 0.0,
+    "chongqing": 0.0
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.6406, "auroc_change": -0.344, "auroc_change_ci95": [-0.4258, -0.267], "auroc_passed_only": null, "mean_shift_points": -16.79, "mean_abs_shift_points": 21.16, "mean_p_pos_points": 4.28, "mean_p_neg_points": 3.46, "pos_in_high_band": 0.0, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0, "band_changed": 0.835},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.5458, "auroc_change": -0.4498, "auroc_change_ci95": [-0.5631, -0.3454], "auroc_passed_only": null, "mean_shift_points": -8.38, "mean_abs_shift_points": 17.22, "mean_p_pos_points": 6.85, "mean_p_neg_points": 5.71, "pos_in_high_band": 0.0526, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.875},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.4568, "auroc_change": -0.4916, "auroc_change_ci95": [-0.5738, -0.4166], "auroc_passed_only": null, "mean_shift_points": 11.55, "mean_abs_shift_points": 34.17, "mean_p_pos_points": 36.21, "mean_p_neg_points": 40.72, "pos_in_high_band": 0.7164, "pos_in_low_band": 0.2687, "neg_in_high_band": 0.7402, "band_changed": 0.525},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.4848, "auroc_change": -0.5051, "auroc_change_ci95": [-0.5894, -0.4237], "auroc_passed_only": null, "mean_shift_points": -27.13, "mean_abs_shift_points": 31.4, "mean_p_pos_points": 3.81, "mean_p_neg_points": 4.53, "pos_in_high_band": 0.0, "pos_in_low_band": 1.0, "neg_in_high_band": 0.0, "band_changed": 0.35},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.6591, "auroc_change": -0.2479, "auroc_change_ci95": [-0.3399, -0.1588], "auroc_passed_only": null, "mean_shift_points": -7.85, "mean_abs_shift_points": 14.4, "mean_p_pos_points": 10.49, "mean_p_neg_points": 8.62, "pos_in_high_band": 0.0, "pos_in_low_band": 0.1333, "neg_in_high_band": 0.0091, "band_changed": 0.6294}
+   },
+   "max_auroc_drop": 0.5051,
+   "max_auroc_drop_head": "normal_ecg",
+   "max_mean_shift_points": -27.13,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 34.17,
+   "accuracy_kept": false,
+   "class": "B"
+  },
+  {
+   "name": "tilt10",
+   "description": "Tilted 10 degrees, top away",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9973,
+    "ptbxl": 1.0,
+    "chongqing": 0.9941
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9824, "auroc_change": -0.0022, "auroc_change_ci95": [-0.0069, 0.002], "auroc_passed_only": 0.9824, "mean_shift_points": -0.41, "mean_abs_shift_points": 1.76, "mean_p_pos_points": 76.26, "mean_p_neg_points": 1.8, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0132, "band_changed": 0.04},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9982, "auroc_change": 0.0026, "auroc_change_ci95": [0.0, 0.0073], "auroc_passed_only": 0.9982, "mean_shift_points": 0.66, "mean_abs_shift_points": 1.13, "mean_p_pos_points": 77.26, "mean_p_neg_points": 0.36, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.045},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9449, "auroc_change": -0.0035, "auroc_change_ci95": [-0.0153, 0.0069], "auroc_passed_only": 0.9449, "mean_shift_points": -1.37, "mean_abs_shift_points": 4.36, "mean_p_pos_points": 61.52, "mean_p_neg_points": 7.64, "pos_in_high_band": 0.791, "pos_in_low_band": 0.194, "neg_in_high_band": 0.1024, "band_changed": 0.065},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9876, "auroc_change": -0.0023, "auroc_change_ci95": [-0.0075, 0.0015], "auroc_passed_only": 0.9876, "mean_shift_points": 0.59, "mean_abs_shift_points": 2.55, "mean_p_pos_points": 80.85, "mean_p_neg_points": 6.0, "pos_in_high_band": 0.8261, "pos_in_low_band": 0.0725, "neg_in_high_band": 0.0231, "band_changed": 0.04},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9038, "auroc_change": -0.0032, "auroc_change_ci95": [-0.0205, 0.0142], "auroc_passed_only": 0.9022, "mean_shift_points": 0.17, "mean_abs_shift_points": 2.94, "mean_p_pos_points": 33.49, "mean_p_neg_points": 8.47, "pos_in_high_band": 0.6667, "pos_in_low_band": 0.05, "neg_in_high_band": 0.1, "band_changed": 0.1118}
+   },
+   "max_auroc_drop": 0.0035,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -1.37,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 4.36,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "tilt30_top",
+   "description": "Tilted 30 degrees, top away",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9946,
+    "ptbxl": 0.995,
+    "chongqing": 0.9941
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9846, "auroc_change": 0.0, "auroc_change_ci95": [-0.0054, 0.0063], "auroc_passed_only": 0.9844, "mean_shift_points": -1.65, "mean_abs_shift_points": 3.52, "mean_p_pos_points": 70.35, "mean_p_neg_points": 2.06, "pos_in_high_band": 0.7959, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0199, "band_changed": 0.06},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9982, "auroc_change": 0.0026, "auroc_change_ci95": [-0.0002, 0.0091], "auroc_passed_only": 0.9982, "mean_shift_points": 1.45, "mean_abs_shift_points": 1.71, "mean_p_pos_points": 79.64, "mean_p_neg_points": 0.78, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0123, "band_changed": 0.075},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9444, "auroc_change": -0.004, "auroc_change_ci95": [-0.018, 0.0098], "auroc_passed_only": 0.9436, "mean_shift_points": -2.12, "mean_abs_shift_points": 5.42, "mean_p_pos_points": 60.49, "mean_p_neg_points": 6.81, "pos_in_high_band": 0.8209, "pos_in_low_band": 0.1791, "neg_in_high_band": 0.0787, "band_changed": 0.075},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9828, "auroc_change": -0.0071, "auroc_change_ci95": [-0.0141, -0.0018], "auroc_passed_only": 0.9827, "mean_shift_points": -0.48, "mean_abs_shift_points": 3.51, "mean_p_pos_points": 77.66, "mean_p_neg_points": 6.14, "pos_in_high_band": 0.8116, "pos_in_low_band": 0.1014, "neg_in_high_band": 0.0308, "band_changed": 0.065},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9038, "auroc_change": -0.0032, "auroc_change_ci95": [-0.0274, 0.0227], "auroc_passed_only": 0.9022, "mean_shift_points": 0.26, "mean_abs_shift_points": 3.97, "mean_p_pos_points": 33.6, "mean_p_neg_points": 8.56, "pos_in_high_band": 0.6833, "pos_in_low_band": 0.05, "neg_in_high_band": 0.1, "band_changed": 0.1588}
+   },
+   "max_auroc_drop": 0.0071,
+   "max_auroc_drop_head": "normal_ecg",
+   "max_mean_shift_points": -2.12,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 5.42,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "tilt30_right",
+   "description": "Tilted 30 degrees, right away",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9865,
+    "ptbxl": 0.985,
+    "chongqing": 0.9882
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9818, "auroc_change": -0.0028, "auroc_change_ci95": [-0.0098, 0.0045], "auroc_passed_only": 0.9818, "mean_shift_points": -0.55, "mean_abs_shift_points": 3.68, "mean_p_pos_points": 73.01, "mean_p_neg_points": 2.66, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0331, "band_changed": 0.12},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9925, "auroc_change": -0.0031, "auroc_change_ci95": [-0.0091, 0.0005], "auroc_passed_only": 0.9929, "mean_shift_points": -1.18, "mean_abs_shift_points": 2.08, "mean_p_pos_points": 66.41, "mean_p_neg_points": 0.63, "pos_in_high_band": 0.8684, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.1},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9329, "auroc_change": -0.0155, "auroc_change_ci95": [-0.0349, 0.002], "auroc_passed_only": 0.9307, "mean_shift_points": 4.6, "mean_abs_shift_points": 8.37, "mean_p_pos_points": 68.6, "mean_p_neg_points": 12.38, "pos_in_high_band": 0.9552, "pos_in_low_band": 0.0448, "neg_in_high_band": 0.1732, "band_changed": 0.075},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9876, "auroc_change": -0.0023, "auroc_change_ci95": [-0.0082, 0.0024], "auroc_passed_only": 0.9873, "mean_shift_points": -1.66, "mean_abs_shift_points": 3.83, "mean_p_pos_points": 76.68, "mean_p_neg_points": 4.88, "pos_in_high_band": 0.7826, "pos_in_low_band": 0.1014, "neg_in_high_band": 0.0077, "band_changed": 0.07},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9053, "auroc_change": -0.0017, "auroc_change_ci95": [-0.0247, 0.0217], "auroc_passed_only": 0.9064, "mean_shift_points": 1.84, "mean_abs_shift_points": 4.51, "mean_p_pos_points": 36.35, "mean_p_neg_points": 9.49, "pos_in_high_band": 0.7667, "pos_in_low_band": 0.05, "neg_in_high_band": 0.1273, "band_changed": 0.1882}
+   },
+   "max_auroc_drop": 0.0155,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 4.6,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 8.37,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "tilt45_top",
+   "description": "Tilted 45 degrees, top away",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9568,
+    "ptbxl": 0.96,
+    "chongqing": 0.9529
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9799, "auroc_change": -0.0047, "auroc_change_ci95": [-0.0151, 0.004], "auroc_passed_only": 0.98, "mean_shift_points": -1.73, "mean_abs_shift_points": 4.66, "mean_p_pos_points": 68.74, "mean_p_neg_points": 2.49, "pos_in_high_band": 0.8163, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0265, "band_changed": 0.095},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9981, "auroc_change": 0.0024, "auroc_change_ci95": [-0.001, 0.0093], "auroc_passed_only": 0.9979, "mean_shift_points": 1.18, "mean_abs_shift_points": 2.51, "mean_p_pos_points": 75.93, "mean_p_neg_points": 1.32, "pos_in_high_band": 0.9474, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0185, "band_changed": 0.19},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9308, "auroc_change": -0.0176, "auroc_change_ci95": [-0.0433, 0.0064], "auroc_passed_only": 0.9328, "mean_shift_points": 1.16, "mean_abs_shift_points": 7.61, "mean_p_pos_points": 63.81, "mean_p_neg_points": 10.05, "pos_in_high_band": 0.8358, "pos_in_low_band": 0.1642, "neg_in_high_band": 0.1654, "band_changed": 0.115},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9842, "auroc_change": -0.0058, "auroc_change_ci95": [-0.0173, 0.0025], "auroc_passed_only": 0.9831, "mean_shift_points": -2.99, "mean_abs_shift_points": 5.64, "mean_p_pos_points": 72.99, "mean_p_neg_points": 4.83, "pos_in_high_band": 0.6667, "pos_in_low_band": 0.1449, "neg_in_high_band": 0.0154, "band_changed": 0.13},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8926, "auroc_change": -0.0144, "auroc_change_ci95": [-0.0425, 0.0145], "auroc_passed_only": 0.8872, "mean_shift_points": -1.44, "mean_abs_shift_points": 5.25, "mean_p_pos_points": 29.38, "mean_p_neg_points": 8.23, "pos_in_high_band": 0.55, "pos_in_low_band": 0.0667, "neg_in_high_band": 0.0636, "band_changed": 0.2235}
+   },
+   "max_auroc_drop": 0.0176,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -2.99,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 7.61,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "hires2160",
+   "description": "Sharper page, 2160 px wide",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9919,
+    "ptbxl": 0.995,
+    "chongqing": 0.9882
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9819, "auroc_change": -0.0027, "auroc_change_ci95": [-0.0065, 0.0], "auroc_passed_only": 0.9815, "mean_shift_points": 0.07, "mean_abs_shift_points": 0.67, "mean_p_pos_points": 78.12, "mean_p_neg_points": 1.82, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0199, "band_changed": 0.015},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9961, "auroc_change": 0.0005, "auroc_change_ci95": [-0.0009, 0.0024], "auroc_passed_only": 0.9962, "mean_shift_points": -0.13, "mean_abs_shift_points": 0.52, "mean_p_pos_points": 73.12, "mean_p_neg_points": 0.36, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.01},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9464, "auroc_change": -0.002, "auroc_change_ci95": [-0.0079, 0.0042], "auroc_passed_only": 0.9458, "mean_shift_points": -0.05, "mean_abs_shift_points": 1.64, "mean_p_pos_points": 63.57, "mean_p_neg_points": 8.58, "pos_in_high_band": 0.8507, "pos_in_low_band": 0.1343, "neg_in_high_band": 0.1181, "band_changed": 0.015},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9904, "auroc_change": 0.0004, "auroc_change_ci95": [-0.001, 0.002], "auroc_passed_only": 0.9903, "mean_shift_points": 0.23, "mean_abs_shift_points": 0.88, "mean_p_pos_points": 80.56, "mean_p_neg_points": 5.7, "pos_in_high_band": 0.8261, "pos_in_low_band": 0.0725, "neg_in_high_band": 0.0154, "band_changed": 0.025},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9091, "auroc_change": 0.0021, "auroc_change_ci95": [-0.0056, 0.0107], "auroc_passed_only": 0.9097, "mean_shift_points": 0.37, "mean_abs_shift_points": 1.27, "mean_p_pos_points": 34.32, "mean_p_neg_points": 8.32, "pos_in_high_band": 0.6833, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.0909, "band_changed": 0.0471}
+   },
+   "max_auroc_drop": 0.0027,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": 0.37,
+   "max_mean_shift_head": "omi",
+   "max_mean_abs_shift_points": 1.64,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "down1200",
+   "description": "Shrunk to 1200 px wide",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9919,
+    "ptbxl": 0.995,
+    "chongqing": 0.9882
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.983, "auroc_change": -0.0016, "auroc_change_ci95": [-0.0052, 0.0005], "auroc_passed_only": 0.9826, "mean_shift_points": -0.03, "mean_abs_shift_points": 0.52, "mean_p_pos_points": 78.05, "mean_p_neg_points": 1.71, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0612, "neg_in_high_band": 0.0199, "band_changed": 0.015},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9966, "auroc_change": 0.001, "auroc_change_ci95": [-0.0005, 0.0035], "auroc_passed_only": 0.9967, "mean_shift_points": -0.12, "mean_abs_shift_points": 0.48, "mean_p_pos_points": 73.19, "mean_p_neg_points": 0.35, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.015},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9476, "auroc_change": -0.0008, "auroc_change_ci95": [-0.0068, 0.0055], "auroc_passed_only": 0.947, "mean_shift_points": -0.08, "mean_abs_shift_points": 1.6, "mean_p_pos_points": 63.73, "mean_p_neg_points": 8.47, "pos_in_high_band": 0.8507, "pos_in_low_band": 0.1343, "neg_in_high_band": 0.1102, "band_changed": 0.025},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9902, "auroc_change": 0.0002, "auroc_change_ci95": [-0.0006, 0.0014], "auroc_passed_only": 0.9901, "mean_shift_points": 0.17, "mean_abs_shift_points": 0.81, "mean_p_pos_points": 80.47, "mean_p_neg_points": 5.63, "pos_in_high_band": 0.8406, "pos_in_low_band": 0.058, "neg_in_high_band": 0.0154, "band_changed": 0.02},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.907, "auroc_change": 0.0, "auroc_change_ci95": [-0.0073, 0.0079], "auroc_passed_only": 0.9078, "mean_shift_points": 0.06, "mean_abs_shift_points": 1.2, "mean_p_pos_points": 33.85, "mean_p_neg_points": 8.11, "pos_in_high_band": 0.6833, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.0818, "band_changed": 0.0412}
+   },
+   "max_auroc_drop": 0.0016,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": 0.17,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 1.6,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "down800",
+   "description": "Shrunk to 800 px wide",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9919,
+    "ptbxl": 0.995,
+    "chongqing": 0.9882
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.982, "auroc_change": -0.0026, "auroc_change_ci95": [-0.0069, 0.0007], "auroc_passed_only": 0.9817, "mean_shift_points": -0.15, "mean_abs_shift_points": 0.71, "mean_p_pos_points": 77.63, "mean_p_neg_points": 1.7, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0612, "neg_in_high_band": 0.0199, "band_changed": 0.01},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9972, "auroc_change": 0.0016, "auroc_change_ci95": [0.0, 0.0047], "auroc_passed_only": 0.9972, "mean_shift_points": 0.03, "mean_abs_shift_points": 0.43, "mean_p_pos_points": 73.97, "mean_p_neg_points": 0.35, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.02},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9497, "auroc_change": 0.0013, "auroc_change_ci95": [-0.0056, 0.0083], "auroc_passed_only": 0.9491, "mean_shift_points": -0.25, "mean_abs_shift_points": 1.92, "mean_p_pos_points": 63.64, "mean_p_neg_points": 8.28, "pos_in_high_band": 0.8657, "pos_in_low_band": 0.1343, "neg_in_high_band": 0.1024, "band_changed": 0.02},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9907, "auroc_change": 0.0008, "auroc_change_ci95": [-0.0005, 0.0024], "auroc_passed_only": 0.9907, "mean_shift_points": 0.33, "mean_abs_shift_points": 0.97, "mean_p_pos_points": 80.73, "mean_p_neg_points": 5.72, "pos_in_high_band": 0.8406, "pos_in_low_band": 0.058, "neg_in_high_band": 0.0154, "band_changed": 0.02},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9071, "auroc_change": 0.0002, "auroc_change_ci95": [-0.0096, 0.0098], "auroc_passed_only": 0.9078, "mean_shift_points": 0.01, "mean_abs_shift_points": 1.33, "mean_p_pos_points": 33.71, "mean_p_neg_points": 8.1, "pos_in_high_band": 0.65, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.0818, "band_changed": 0.0471}
+   },
+   "max_auroc_drop": 0.0026,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": 0.33,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 1.92,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "down500",
+   "description": "Shrunk to 500 px wide",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9892,
+    "ptbxl": 0.995,
+    "chongqing": 0.9824
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9834, "auroc_change": -0.0012, "auroc_change_ci95": [-0.0047, 0.001], "auroc_passed_only": 0.983, "mean_shift_points": -0.04, "mean_abs_shift_points": 0.89, "mean_p_pos_points": 78.11, "mean_p_neg_points": 1.68, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0199, "band_changed": 0.01},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9969, "auroc_change": 0.0013, "auroc_change_ci95": [0.0, 0.0036], "auroc_passed_only": 0.9969, "mean_shift_points": 0.01, "mean_abs_shift_points": 0.45, "mean_p_pos_points": 73.95, "mean_p_neg_points": 0.34, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.015},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9485, "auroc_change": 0.0001, "auroc_change_ci95": [-0.0075, 0.0077], "auroc_passed_only": 0.9477, "mean_shift_points": 0.25, "mean_abs_shift_points": 2.4, "mean_p_pos_points": 64.51, "mean_p_neg_points": 8.4, "pos_in_high_band": 0.8806, "pos_in_low_band": 0.1194, "neg_in_high_band": 0.1181, "band_changed": 0.045},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9906, "auroc_change": 0.0007, "auroc_change_ci95": [-0.001, 0.0029], "auroc_passed_only": 0.9906, "mean_shift_points": -0.25, "mean_abs_shift_points": 1.16, "mean_p_pos_points": 79.77, "mean_p_neg_points": 5.38, "pos_in_high_band": 0.8116, "pos_in_low_band": 0.0725, "neg_in_high_band": 0.0077, "band_changed": 0.03},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9024, "auroc_change": -0.0045, "auroc_change_ci95": [-0.0157, 0.0061], "auroc_passed_only": 0.9007, "mean_shift_points": -0.15, "mean_abs_shift_points": 1.79, "mean_p_pos_points": 33.14, "mean_p_neg_points": 8.16, "pos_in_high_band": 0.65, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.1, "band_changed": 0.0882}
+   },
+   "max_auroc_drop": 0.0045,
+   "max_auroc_drop_head": "omi",
+   "max_mean_shift_points": -0.25,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 2.4,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "down300",
+   "description": "Shrunk to 300 px wide",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9838,
+    "ptbxl": 0.985,
+    "chongqing": 0.9824
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9831, "auroc_change": -0.0015, "auroc_change_ci95": [-0.0077, 0.0048], "auroc_passed_only": 0.9824, "mean_shift_points": 0.83, "mean_abs_shift_points": 2.46, "mean_p_pos_points": 77.77, "mean_p_neg_points": 2.94, "pos_in_high_band": 0.898, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0331, "band_changed": 0.08},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9963, "auroc_change": 0.0006, "auroc_change_ci95": [-0.0013, 0.0033], "auroc_passed_only": 0.9965, "mean_shift_points": 0.1, "mean_abs_shift_points": 1.06, "mean_p_pos_points": 73.8, "mean_p_neg_points": 0.48, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.035},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9482, "auroc_change": -0.0002, "auroc_change_ci95": [-0.0129, 0.0108], "auroc_passed_only": 0.9471, "mean_shift_points": 1.58, "mean_abs_shift_points": 4.71, "mean_p_pos_points": 66.66, "mean_p_neg_points": 9.06, "pos_in_high_band": 0.8806, "pos_in_low_band": 0.1045, "neg_in_high_band": 0.1339, "band_changed": 0.08},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9872, "auroc_change": -0.0028, "auroc_change_ci95": [-0.0083, 0.0012], "auroc_passed_only": 0.9869, "mean_shift_points": -1.65, "mean_abs_shift_points": 2.61, "mean_p_pos_points": 76.92, "mean_p_neg_points": 4.81, "pos_in_high_band": 0.7826, "pos_in_low_band": 0.1159, "neg_in_high_band": 0.0154, "band_changed": 0.055},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9182, "auroc_change": 0.0112, "auroc_change_ci95": [-0.0027, 0.0263], "auroc_passed_only": 0.9163, "mean_shift_points": 0.63, "mean_abs_shift_points": 3.15, "mean_p_pos_points": 35.76, "mean_p_neg_points": 7.94, "pos_in_high_band": 0.6833, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.0636, "band_changed": 0.0941}
+   },
+   "max_auroc_drop": 0.0028,
+   "max_auroc_drop_head": "normal_ecg",
+   "max_mean_shift_points": -1.65,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 4.71,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "jpeg30",
+   "description": "JPEG quality 30",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9865,
+    "ptbxl": 0.99,
+    "chongqing": 0.9824
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9845, "auroc_change": -0.0001, "auroc_change_ci95": [-0.0011, 0.0005], "auroc_passed_only": 0.9841, "mean_shift_points": -0.35, "mean_abs_shift_points": 0.43, "mean_p_pos_points": 76.79, "mean_p_neg_points": 1.7, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0199, "band_changed": 0.0},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9963, "auroc_change": 0.0006, "auroc_change_ci95": [0.0, 0.0024], "auroc_passed_only": 0.9964, "mean_shift_points": -0.03, "mean_abs_shift_points": 0.21, "mean_p_pos_points": 73.68, "mean_p_neg_points": 0.35, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.0},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9484, "auroc_change": 0.0, "auroc_change_ci95": [-0.0037, 0.0037], "auroc_passed_only": 0.9473, "mean_shift_points": 0.19, "mean_abs_shift_points": 0.67, "mean_p_pos_points": 64.24, "mean_p_neg_points": 8.65, "pos_in_high_band": 0.8806, "pos_in_low_band": 0.1194, "neg_in_high_band": 0.1181, "band_changed": 0.02},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9897, "auroc_change": -0.0002, "auroc_change_ci95": [-0.0011, 0.0005], "auroc_passed_only": 0.9896, "mean_shift_points": -0.16, "mean_abs_shift_points": 0.36, "mean_p_pos_points": 79.71, "mean_p_neg_points": 5.54, "pos_in_high_band": 0.7971, "pos_in_low_band": 0.0725, "neg_in_high_band": 0.0154, "band_changed": 0.01},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9062, "auroc_change": -0.0008, "auroc_change_ci95": [-0.0051, 0.0031], "auroc_passed_only": 0.9057, "mean_shift_points": -0.04, "mean_abs_shift_points": 0.41, "mean_p_pos_points": 33.44, "mean_p_neg_points": 8.17, "pos_in_high_band": 0.6667, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.0909, "band_changed": 0.0294}
+   },
+   "max_auroc_drop": 0.0008,
+   "max_auroc_drop_head": "omi",
+   "max_mean_shift_points": -0.35,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 0.67,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "screenshot50",
+   "description": "Screenshot, page 50% of area",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9919,
+    "ptbxl": 1.0,
+    "chongqing": 0.9824
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9853, "auroc_change": 0.0007, "auroc_change_ci95": [-0.0041, 0.0069], "auroc_passed_only": 0.9853, "mean_shift_points": 0.64, "mean_abs_shift_points": 3.82, "mean_p_pos_points": 76.81, "mean_p_neg_points": 3.01, "pos_in_high_band": 0.9184, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0464, "band_changed": 0.09},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9966, "auroc_change": 0.001, "auroc_change_ci95": [-0.0026, 0.006], "auroc_passed_only": 0.9966, "mean_shift_points": -0.27, "mean_abs_shift_points": 1.47, "mean_p_pos_points": 72.03, "mean_p_neg_points": 0.44, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.095},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9303, "auroc_change": -0.0181, "auroc_change_ci95": [-0.0404, 0.0013], "auroc_passed_only": 0.9303, "mean_shift_points": 1.86, "mean_abs_shift_points": 7.0, "mean_p_pos_points": 63.79, "mean_p_neg_points": 10.53, "pos_in_high_band": 0.8507, "pos_in_low_band": 0.1493, "neg_in_high_band": 0.1575, "band_changed": 0.085},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9849, "auroc_change": -0.005, "auroc_change_ci95": [-0.0142, 0.0023], "auroc_passed_only": 0.9849, "mean_shift_points": 1.91, "mean_abs_shift_points": 3.89, "mean_p_pos_points": 83.59, "mean_p_neg_points": 6.71, "pos_in_high_band": 0.8986, "pos_in_low_band": 0.058, "neg_in_high_band": 0.0231, "band_changed": 0.06},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9012, "auroc_change": -0.0058, "auroc_change_ci95": [-0.0279, 0.0166], "auroc_passed_only": 0.9025, "mean_shift_points": 0.76, "mean_abs_shift_points": 4.25, "mean_p_pos_points": 33.48, "mean_p_neg_points": 9.38, "pos_in_high_band": 0.7333, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.1182, "band_changed": 0.1824}
+   },
+   "max_auroc_drop": 0.0181,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 1.91,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 7.0,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "screenshot25",
+   "description": "Screenshot, page 25% of area",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.0865,
+    "ptbxl": 0.115,
+    "chongqing": 0.0529
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9163, "auroc_change": -0.0683, "auroc_change_ci95": [-0.1048, -0.034], "auroc_passed_only": null, "mean_shift_points": 4.82, "mean_abs_shift_points": 14.65, "mean_p_pos_points": 63.25, "mean_p_neg_points": 12.95, "pos_in_high_band": 0.898, "pos_in_low_band": 0.0, "neg_in_high_band": 0.1788, "band_changed": 0.54},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9586, "auroc_change": -0.037, "auroc_change_ci95": [-0.0774, -0.0063], "auroc_passed_only": null, "mean_shift_points": -5.85, "mean_abs_shift_points": 8.0, "mean_p_pos_points": 37.63, "mean_p_neg_points": 1.62, "pos_in_high_band": 0.6316, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.715},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.8292, "auroc_change": -0.1192, "auroc_change_ci95": [-0.167, -0.0776], "auroc_passed_only": null, "mean_shift_points": 8.37, "mean_abs_shift_points": 17.33, "mean_p_pos_points": 59.01, "mean_p_neg_points": 22.76, "pos_in_high_band": 0.8657, "pos_in_low_band": 0.1343, "neg_in_high_band": 0.3465, "band_changed": 0.22},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9641, "auroc_change": -0.0259, "auroc_change_ci95": [-0.0453, -0.0085], "auroc_passed_only": null, "mean_shift_points": -7.69, "mean_abs_shift_points": 11.62, "mean_p_pos_points": 54.56, "mean_p_neg_points": 7.45, "pos_in_high_band": 0.3623, "pos_in_low_band": 0.3623, "neg_in_high_band": 0.0, "band_changed": 0.215},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.7985, "auroc_change": -0.1085, "auroc_change_ci95": [-0.171, -0.0562], "auroc_passed_only": null, "mean_shift_points": 4.04, "mean_abs_shift_points": 10.22, "mean_p_pos_points": 30.48, "mean_p_neg_points": 16.09, "pos_in_high_band": 0.6333, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.1909, "band_changed": 0.4471}
+   },
+   "max_auroc_drop": 0.1192,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 8.37,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 17.33,
+   "accuracy_kept": false,
+   "class": "B"
+  },
+  {
+   "name": "pad_white72",
+   "description": "White border, page 85% of width",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 1.0,
+    "ptbxl": 1.0,
+    "chongqing": 1.0
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9854, "auroc_change": 0.0008, "auroc_change_ci95": [-0.0036, 0.0065], "auroc_passed_only": 0.9854, "mean_shift_points": 0.71, "mean_abs_shift_points": 2.65, "mean_p_pos_points": 78.36, "mean_p_neg_points": 2.6, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0331, "band_changed": 0.085},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9966, "auroc_change": 0.001, "auroc_change_ci95": [-0.0003, 0.0036], "auroc_passed_only": 0.9966, "mean_shift_points": 0.07, "mean_abs_shift_points": 1.12, "mean_p_pos_points": 73.97, "mean_p_neg_points": 0.41, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.045},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9404, "auroc_change": -0.008, "auroc_change_ci95": [-0.0236, 0.0061], "auroc_passed_only": 0.9404, "mean_shift_points": 0.02, "mean_abs_shift_points": 4.96, "mean_p_pos_points": 62.86, "mean_p_neg_points": 8.86, "pos_in_high_band": 0.806, "pos_in_low_band": 0.194, "neg_in_high_band": 0.126, "band_changed": 0.1},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.987, "auroc_change": -0.003, "auroc_change_ci95": [-0.0089, 0.0018], "auroc_passed_only": 0.987, "mean_shift_points": -0.36, "mean_abs_shift_points": 2.67, "mean_p_pos_points": 78.81, "mean_p_neg_points": 5.66, "pos_in_high_band": 0.7971, "pos_in_low_band": 0.087, "neg_in_high_band": 0.0231, "band_changed": 0.04},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9164, "auroc_change": 0.0094, "auroc_change_ci95": [-0.0096, 0.0284], "auroc_passed_only": 0.9164, "mean_shift_points": 0.64, "mean_abs_shift_points": 3.35, "mean_p_pos_points": 35.44, "mean_p_neg_points": 8.13, "pos_in_high_band": 0.75, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.1091, "band_changed": 0.1}
+   },
+   "max_auroc_drop": 0.008,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 0.71,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 4.96,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "pad_white50",
+   "description": "White border, page 71% of width",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9919,
+    "ptbxl": 0.99,
+    "chongqing": 0.9941
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9792, "auroc_change": -0.0054, "auroc_change_ci95": [-0.0137, 0.0035], "auroc_passed_only": 0.9796, "mean_shift_points": -0.41, "mean_abs_shift_points": 3.91, "mean_p_pos_points": 72.68, "mean_p_neg_points": 2.96, "pos_in_high_band": 0.8571, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0331, "band_changed": 0.1},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9971, "auroc_change": 0.0015, "auroc_change_ci95": [-0.0008, 0.0056], "auroc_passed_only": 0.9972, "mean_shift_points": 0.0, "mean_abs_shift_points": 1.37, "mean_p_pos_points": 73.36, "mean_p_neg_points": 0.47, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.095},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9404, "auroc_change": -0.008, "auroc_change_ci95": [-0.0274, 0.0083], "auroc_passed_only": 0.9387, "mean_shift_points": 1.67, "mean_abs_shift_points": 7.14, "mean_p_pos_points": 65.7, "mean_p_neg_points": 9.44, "pos_in_high_band": 0.8209, "pos_in_low_band": 0.1791, "neg_in_high_band": 0.126, "band_changed": 0.085},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9835, "auroc_change": -0.0065, "auroc_change_ci95": [-0.0158, 0.0005], "auroc_passed_only": 0.9832, "mean_shift_points": 1.56, "mean_abs_shift_points": 3.55, "mean_p_pos_points": 82.56, "mean_p_neg_points": 6.68, "pos_in_high_band": 0.8841, "pos_in_low_band": 0.0725, "neg_in_high_band": 0.0308, "band_changed": 0.06},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9027, "auroc_change": -0.0042, "auroc_change_ci95": [-0.03, 0.0203], "auroc_passed_only": 0.9011, "mean_shift_points": -0.35, "mean_abs_shift_points": 4.04, "mean_p_pos_points": 32.72, "mean_p_neg_points": 8.08, "pos_in_high_band": 0.65, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.1, "band_changed": 0.1706}
+   },
+   "max_auroc_drop": 0.008,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 1.67,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 7.14,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "pad_white25",
+   "description": "White border, page 50% of width",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.7973,
+    "ptbxl": 0.85,
+    "chongqing": 0.7353
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9381, "auroc_change": -0.0465, "auroc_change_ci95": [-0.0744, -0.0227], "auroc_passed_only": 0.9422, "mean_shift_points": 3.81, "mean_abs_shift_points": 12.26, "mean_p_pos_points": 67.21, "mean_p_neg_points": 10.31, "pos_in_high_band": 0.9184, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.1457, "band_changed": 0.34},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9828, "auroc_change": -0.0128, "auroc_change_ci95": [-0.032, -0.001], "auroc_passed_only": 0.9836, "mean_shift_points": -5.78, "mean_abs_shift_points": 6.75, "mean_p_pos_points": 41.04, "mean_p_neg_points": 0.91, "pos_in_high_band": 0.6842, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.45},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.8235, "auroc_change": -0.1249, "auroc_change_ci95": [-0.1716, -0.0828], "auroc_passed_only": 0.8161, "mean_shift_points": 7.44, "mean_abs_shift_points": 15.72, "mean_p_pos_points": 59.1, "mean_p_neg_points": 21.6, "pos_in_high_band": 0.8507, "pos_in_low_band": 0.1493, "neg_in_high_band": 0.2992, "band_changed": 0.16},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9615, "auroc_change": -0.0284, "auroc_change_ci95": [-0.05, -0.0109], "auroc_passed_only": 0.9669, "mean_shift_points": -4.91, "mean_abs_shift_points": 8.54, "mean_p_pos_points": 62.79, "mean_p_neg_points": 7.37, "pos_in_high_band": 0.5072, "pos_in_low_band": 0.1739, "neg_in_high_band": 0.0154, "band_changed": 0.14},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8244, "auroc_change": -0.0826, "auroc_change_ci95": [-0.1362, -0.0356], "auroc_passed_only": 0.8247, "mean_shift_points": 0.08, "mean_abs_shift_points": 9.07, "mean_p_pos_points": 27.61, "mean_p_neg_points": 11.54, "pos_in_high_band": 0.4833, "pos_in_low_band": 0.05, "neg_in_high_band": 0.1273, "band_changed": 0.4118}
+   },
+   "max_auroc_drop": 0.1249,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 7.44,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 15.72,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "portrait_desk",
+   "description": "Portrait photo on a desk",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.8,
+    "ptbxl": 0.845,
+    "chongqing": 0.7471
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9309, "auroc_change": -0.0537, "auroc_change_ci95": [-0.0881, -0.0236], "auroc_passed_only": 0.9412, "mean_shift_points": 3.75, "mean_abs_shift_points": 11.98, "mean_p_pos_points": 66.34, "mean_p_neg_points": 10.52, "pos_in_high_band": 0.9184, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.1523, "band_changed": 0.355},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9803, "auroc_change": -0.0153, "auroc_change_ci95": [-0.0417, 0.0016], "auroc_passed_only": 0.9796, "mean_shift_points": -5.7, "mean_abs_shift_points": 7.12, "mean_p_pos_points": 40.21, "mean_p_neg_points": 1.2, "pos_in_high_band": 0.7105, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.535},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.8079, "auroc_change": -0.1406, "auroc_change_ci95": [-0.1864, -0.0979], "auroc_passed_only": 0.8042, "mean_shift_points": 5.63, "mean_abs_shift_points": 16.55, "mean_p_pos_points": 54.49, "mean_p_neg_points": 21.03, "pos_in_high_band": 0.7761, "pos_in_low_band": 0.209, "neg_in_high_band": 0.3071, "band_changed": 0.19},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9511, "auroc_change": -0.0389, "auroc_change_ci95": [-0.0659, -0.0161], "auroc_passed_only": 0.9496, "mean_shift_points": -3.29, "mean_abs_shift_points": 9.4, "mean_p_pos_points": 64.12, "mean_p_neg_points": 9.15, "pos_in_high_band": 0.5797, "pos_in_low_band": 0.2174, "neg_in_high_band": 0.0231, "band_changed": 0.15},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.7918, "auroc_change": -0.1152, "auroc_change_ci95": [-0.1689, -0.0667], "auroc_passed_only": 0.8033, "mean_shift_points": 1.16, "mean_abs_shift_points": 9.12, "mean_p_pos_points": 26.7, "mean_p_neg_points": 13.7, "pos_in_high_band": 0.4833, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.1909, "band_changed": 0.4294}
+   },
+   "max_auroc_drop": 0.1406,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -5.7,
+   "max_mean_shift_head": "lbbb",
+   "max_mean_abs_shift_points": 16.55,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "portrait_white",
+   "description": "Portrait frame on white",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.7757,
+    "ptbxl": 0.825,
+    "chongqing": 0.7176
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9269, "auroc_change": -0.0577, "auroc_change_ci95": [-0.091, -0.0295], "auroc_passed_only": 0.9376, "mean_shift_points": 3.32, "mean_abs_shift_points": 12.52, "mean_p_pos_points": 64.15, "mean_p_neg_points": 10.66, "pos_in_high_band": 0.898, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.1589, "band_changed": 0.36},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9808, "auroc_change": -0.0148, "auroc_change_ci95": [-0.0412, 0.0017], "auroc_passed_only": 0.9819, "mean_shift_points": -6.23, "mean_abs_shift_points": 7.5, "mean_p_pos_points": 37.86, "mean_p_neg_points": 1.09, "pos_in_high_band": 0.6053, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.525},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.8131, "auroc_change": -0.1353, "auroc_change_ci95": [-0.1823, -0.0922], "auroc_passed_only": 0.7997, "mean_shift_points": 7.43, "mean_abs_shift_points": 17.04, "mean_p_pos_points": 57.5, "mean_p_neg_points": 22.17, "pos_in_high_band": 0.791, "pos_in_low_band": 0.209, "neg_in_high_band": 0.315, "band_changed": 0.195},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9521, "auroc_change": -0.0379, "auroc_change_ci95": [-0.0647, -0.0149], "auroc_passed_only": 0.9589, "mean_shift_points": -3.47, "mean_abs_shift_points": 9.26, "mean_p_pos_points": 64.41, "mean_p_neg_points": 8.72, "pos_in_high_band": 0.5797, "pos_in_low_band": 0.2174, "neg_in_high_band": 0.0154, "band_changed": 0.14},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.7914, "auroc_change": -0.1156, "auroc_change_ci95": [-0.1663, -0.0655], "auroc_passed_only": 0.8076, "mean_shift_points": 1.38, "mean_abs_shift_points": 9.41, "mean_p_pos_points": 27.02, "mean_p_neg_points": 13.86, "pos_in_high_band": 0.4667, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.1727, "band_changed": 0.4529}
+   },
+   "max_auroc_drop": 0.1353,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 7.43,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 17.04,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "crop_right25",
+   "description": "Right 25% cut off",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9324,
+    "ptbxl": 0.92,
+    "chongqing": 0.9471
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9801, "auroc_change": -0.0045, "auroc_change_ci95": [-0.0141, 0.0023], "auroc_passed_only": 0.9772, "mean_shift_points": -2.68, "mean_abs_shift_points": 3.7, "mean_p_pos_points": 68.01, "mean_p_neg_points": 1.46, "pos_in_high_band": 0.8571, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0066, "band_changed": 0.08},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9927, "auroc_change": -0.0029, "auroc_change_ci95": [-0.0089, 0.0012], "auroc_passed_only": 0.9947, "mean_shift_points": 0.58, "mean_abs_shift_points": 3.1, "mean_p_pos_points": 72.49, "mean_p_neg_points": 1.39, "pos_in_high_band": 0.9474, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0247, "band_changed": 0.17},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9457, "auroc_change": -0.0027, "auroc_change_ci95": [-0.0282, 0.0214], "auroc_passed_only": 0.9438, "mean_shift_points": 7.8, "mean_abs_shift_points": 10.88, "mean_p_pos_points": 73.43, "mean_p_neg_points": 14.75, "pos_in_high_band": 0.9403, "pos_in_low_band": 0.0597, "neg_in_high_band": 0.2205, "band_changed": 0.13},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9863, "auroc_change": -0.0037, "auroc_change_ci95": [-0.0103, 0.0025], "auroc_passed_only": 0.9845, "mean_shift_points": -7.52, "mean_abs_shift_points": 7.93, "mean_p_pos_points": 62.48, "mean_p_neg_points": 3.33, "pos_in_high_band": 0.4783, "pos_in_low_band": 0.2464, "neg_in_high_band": 0.0, "band_changed": 0.17},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9065, "auroc_change": -0.0005, "auroc_change_ci95": [-0.0286, 0.0257], "auroc_passed_only": 0.8994, "mean_shift_points": 0.17, "mean_abs_shift_points": 4.55, "mean_p_pos_points": 33.97, "mean_p_neg_points": 8.2, "pos_in_high_band": 0.6667, "pos_in_low_band": 0.05, "neg_in_high_band": 0.1, "band_changed": 0.1706}
+   },
+   "max_auroc_drop": 0.0045,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": 7.8,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 10.88,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "crop_bottom25",
+   "description": "Bottom 25% cut off",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9757,
+    "ptbxl": 0.975,
+    "chongqing": 0.9765
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9809, "auroc_change": -0.0036, "auroc_change_ci95": [-0.0099, 0.0008], "auroc_passed_only": 0.9806, "mean_shift_points": -0.49, "mean_abs_shift_points": 2.31, "mean_p_pos_points": 74.06, "mean_p_neg_points": 2.4, "pos_in_high_band": 0.898, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0265, "band_changed": 0.065},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9968, "auroc_change": 0.0011, "auroc_change_ci95": [-0.0013, 0.0051], "auroc_passed_only": 0.9973, "mean_shift_points": 0.89, "mean_abs_shift_points": 1.06, "mean_p_pos_points": 78.59, "mean_p_neg_points": 0.34, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.05},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9515, "auroc_change": 0.0031, "auroc_change_ci95": [-0.0105, 0.0154], "auroc_passed_only": 0.9536, "mean_shift_points": 1.07, "mean_abs_shift_points": 3.64, "mean_p_pos_points": 66.5, "mean_p_neg_points": 8.84, "pos_in_high_band": 0.9254, "pos_in_low_band": 0.0597, "neg_in_high_band": 0.1417, "band_changed": 0.06},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9905, "auroc_change": 0.0006, "auroc_change_ci95": [-0.0028, 0.004], "auroc_passed_only": 0.9901, "mean_shift_points": -0.02, "mean_abs_shift_points": 1.99, "mean_p_pos_points": 79.9, "mean_p_neg_points": 5.6, "pos_in_high_band": 0.8261, "pos_in_low_band": 0.058, "neg_in_high_band": 0.0231, "band_changed": 0.045},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.902, "auroc_change": -0.005, "auroc_change_ci95": [-0.0205, 0.0101], "auroc_passed_only": 0.9017, "mean_shift_points": 0.94, "mean_abs_shift_points": 2.76, "mean_p_pos_points": 34.79, "mean_p_neg_points": 8.94, "pos_in_high_band": 0.7167, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.1273, "band_changed": 0.1176}
+   },
+   "max_auroc_drop": 0.005,
+   "max_auroc_drop_head": "omi",
+   "max_mean_shift_points": 1.07,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 3.64,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "crop_left15",
+   "description": "Left 15% cut off",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9811,
+    "ptbxl": 0.985,
+    "chongqing": 0.9765
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9826, "auroc_change": -0.002, "auroc_change_ci95": [-0.0076, 0.0024], "auroc_passed_only": 0.982, "mean_shift_points": -0.57, "mean_abs_shift_points": 1.98, "mean_p_pos_points": 75.79, "mean_p_neg_points": 1.73, "pos_in_high_band": 0.898, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0199, "band_changed": 0.04},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9956, "auroc_change": 0.0, "auroc_change_ci95": [-0.0022, 0.002], "auroc_passed_only": 0.9957, "mean_shift_points": 0.18, "mean_abs_shift_points": 1.13, "mean_p_pos_points": 74.23, "mean_p_neg_points": 0.48, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.035},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9439, "auroc_change": -0.0045, "auroc_change_ci95": [-0.0185, 0.0075], "auroc_passed_only": 0.9422, "mean_shift_points": -0.95, "mean_abs_shift_points": 4.36, "mean_p_pos_points": 61.57, "mean_p_neg_points": 8.02, "pos_in_high_band": 0.8806, "pos_in_low_band": 0.1045, "neg_in_high_band": 0.1181, "band_changed": 0.04},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9871, "auroc_change": -0.0029, "auroc_change_ci95": [-0.0076, 0.0005], "auroc_passed_only": 0.9868, "mean_shift_points": -0.66, "mean_abs_shift_points": 2.31, "mean_p_pos_points": 77.87, "mean_p_neg_points": 5.7, "pos_in_high_band": 0.7971, "pos_in_low_band": 0.087, "neg_in_high_band": 0.0154, "band_changed": 0.04},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8953, "auroc_change": -0.0117, "auroc_change_ci95": [-0.032, 0.0066], "auroc_passed_only": 0.8983, "mean_shift_points": -0.76, "mean_abs_shift_points": 3.03, "mean_p_pos_points": 31.41, "mean_p_neg_points": 8.17, "pos_in_high_band": 0.6333, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.1182, "band_changed": 0.0941}
+   },
+   "max_auroc_drop": 0.0117,
+   "max_auroc_drop_head": "omi",
+   "max_mean_shift_points": -0.95,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 4.36,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "crop_right50",
+   "description": "Right half cut off",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.3027,
+    "ptbxl": 0.275,
+    "chongqing": 0.3353
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9761, "auroc_change": -0.0085, "auroc_change_ci95": [-0.0187, -0.0003], "auroc_passed_only": 0.9879, "mean_shift_points": -10.79, "mean_abs_shift_points": 11.2, "mean_p_pos_points": 35.98, "mean_p_neg_points": 1.11, "pos_in_high_band": 0.5918, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0066, "band_changed": 0.17},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9838, "auroc_change": -0.0119, "auroc_change_ci95": [-0.0257, -0.0014], "auroc_passed_only": 0.9966, "mean_shift_points": -1.61, "mean_abs_shift_points": 6.62, "mean_p_pos_points": 57.93, "mean_p_neg_points": 2.1, "pos_in_high_band": 0.8684, "pos_in_low_band": 0.0, "neg_in_high_band": 0.037, "band_changed": 0.58},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.8754, "auroc_change": -0.073, "auroc_change_ci95": [-0.1161, -0.0364], "auroc_passed_only": 0.7996, "mean_shift_points": 5.74, "mean_abs_shift_points": 16.52, "mean_p_pos_points": 60.15, "mean_p_neg_points": 18.38, "pos_in_high_band": 0.8657, "pos_in_low_band": 0.1343, "neg_in_high_band": 0.3228, "band_changed": 0.265},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9711, "auroc_change": -0.0188, "auroc_change_ci95": [-0.0423, -0.0017], "auroc_passed_only": 0.9787, "mean_shift_points": -7.95, "mean_abs_shift_points": 10.64, "mean_p_pos_points": 58.53, "mean_p_neg_points": 4.85, "pos_in_high_band": 0.4058, "pos_in_low_band": 0.2899, "neg_in_high_band": 0.0, "band_changed": 0.22},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8677, "auroc_change": -0.0392, "auroc_change_ci95": [-0.0893, 0.0078], "auroc_passed_only": 0.9101, "mean_shift_points": -0.39, "mean_abs_shift_points": 8.41, "mean_p_pos_points": 29.34, "mean_p_neg_points": 9.88, "pos_in_high_band": 0.55, "pos_in_low_band": 0.05, "neg_in_high_band": 0.0909, "band_changed": 0.3706}
+   },
+   "max_auroc_drop": 0.073,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -10.79,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 16.52,
+   "accuracy_kept": false,
+   "class": "B"
+  },
+  {
+   "name": "crop_left50",
+   "description": "Left half cut off",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.8811,
+    "ptbxl": 0.895,
+    "chongqing": 0.8647
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.97, "auroc_change": -0.0146, "auroc_change_ci95": [-0.0303, -0.0022], "auroc_passed_only": 0.9772, "mean_shift_points": -7.48, "mean_abs_shift_points": 7.88, "mean_p_pos_points": 49.62, "mean_p_neg_points": 1.07, "pos_in_high_band": 0.7755, "pos_in_low_band": 0.0816, "neg_in_high_band": 0.0132, "band_changed": 0.09},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9964, "auroc_change": 0.0008, "auroc_change_ci95": [-0.0022, 0.0044], "auroc_passed_only": 0.9972, "mean_shift_points": 0.01, "mean_abs_shift_points": 2.12, "mean_p_pos_points": 71.3, "mean_p_neg_points": 0.95, "pos_in_high_band": 0.8421, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.21},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.8743, "auroc_change": -0.0742, "auroc_change_ci95": [-0.1114, -0.0412], "auroc_passed_only": 0.872, "mean_shift_points": -9.08, "mean_abs_shift_points": 12.2, "mean_p_pos_points": 40.74, "mean_p_neg_points": 6.79, "pos_in_high_band": 0.5672, "pos_in_low_band": 0.4328, "neg_in_high_band": 0.0787, "band_changed": 0.155},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9706, "auroc_change": -0.0194, "auroc_change_ci95": [-0.0357, -0.0073], "auroc_passed_only": 0.9677, "mean_shift_points": 2.98, "mean_abs_shift_points": 6.26, "mean_p_pos_points": 79.54, "mean_p_neg_points": 10.45, "pos_in_high_band": 0.7971, "pos_in_low_band": 0.058, "neg_in_high_band": 0.0538, "band_changed": 0.125},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8427, "auroc_change": -0.0642, "auroc_change_ci95": [-0.0988, -0.0294], "auroc_passed_only": 0.8481, "mean_shift_points": -4.46, "mean_abs_shift_points": 6.55, "mean_p_pos_points": 23.08, "mean_p_neg_points": 6.99, "pos_in_high_band": 0.3333, "pos_in_low_band": 0.15, "neg_in_high_band": 0.0818, "band_changed": 0.2353}
+   },
+   "max_auroc_drop": 0.0742,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -9.08,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 12.2,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "crop_top50",
+   "description": "Top half cut off",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.0838,
+    "ptbxl": 0.11,
+    "chongqing": 0.0529
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9858, "auroc_change": 0.0012, "auroc_change_ci95": [-0.0083, 0.0092], "auroc_passed_only": null, "mean_shift_points": -5.22, "mean_abs_shift_points": 6.4, "mean_p_pos_points": 58.55, "mean_p_neg_points": 1.17, "pos_in_high_band": 0.8367, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0066, "band_changed": 0.12},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9838, "auroc_change": -0.0119, "auroc_change_ci95": [-0.0264, -0.0011], "auroc_passed_only": null, "mean_shift_points": -1.64, "mean_abs_shift_points": 4.85, "mean_p_pos_points": 57.84, "mean_p_neg_points": 2.08, "pos_in_high_band": 0.8684, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0185, "band_changed": 0.64},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9006, "auroc_change": -0.0478, "auroc_change_ci95": [-0.086, -0.0149], "auroc_passed_only": null, "mean_shift_points": -4.42, "mean_abs_shift_points": 12.09, "mean_p_pos_points": 46.59, "mean_p_neg_points": 10.26, "pos_in_high_band": 0.7761, "pos_in_low_band": 0.2239, "neg_in_high_band": 0.1339, "band_changed": 0.135},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9713, "auroc_change": -0.0186, "auroc_change_ci95": [-0.0373, -0.0046], "auroc_passed_only": null, "mean_shift_points": -1.98, "mean_abs_shift_points": 8.17, "mean_p_pos_points": 68.8, "mean_p_neg_points": 8.49, "pos_in_high_band": 0.5942, "pos_in_low_band": 0.1304, "neg_in_high_band": 0.0154, "band_changed": 0.165},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8673, "auroc_change": -0.0397, "auroc_change_ci95": [-0.0792, -0.0045], "auroc_passed_only": null, "mean_shift_points": 1.0, "mean_abs_shift_points": 7.23, "mean_p_pos_points": 31.37, "mean_p_neg_points": 10.91, "pos_in_high_band": 0.6333, "pos_in_low_band": 0.05, "neg_in_high_band": 0.1091, "band_changed": 0.3294}
+   },
+   "max_auroc_drop": 0.0478,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -5.22,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 12.09,
+   "accuracy_kept": false,
+   "class": "B"
+  },
+  {
+   "name": "dark_render",
+   "description": "White traces on black, no grid",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9946,
+    "ptbxl": 0.99,
+    "chongqing": 1.0
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9866, "auroc_change": 0.002, "auroc_change_ci95": [-0.003, 0.0098], "auroc_passed_only": 0.9863, "mean_shift_points": 0.88, "mean_abs_shift_points": 1.81, "mean_p_pos_points": 80.28, "mean_p_neg_points": 2.2, "pos_in_high_band": 0.898, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0331, "band_changed": 0.06},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9948, "auroc_change": -0.0008, "auroc_change_ci95": [-0.0054, 0.0022], "auroc_passed_only": 0.9951, "mean_shift_points": -1.05, "mean_abs_shift_points": 1.33, "mean_p_pos_points": 68.23, "mean_p_neg_points": 0.37, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0263, "neg_in_high_band": 0.0, "band_changed": 0.055},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9312, "auroc_change": -0.0172, "auroc_change_ci95": [-0.031, -0.0054], "auroc_passed_only": 0.93, "mean_shift_points": -3.17, "mean_abs_shift_points": 5.42, "mean_p_pos_points": 55.15, "mean_p_neg_points": 8.19, "pos_in_high_band": 0.806, "pos_in_low_band": 0.194, "neg_in_high_band": 0.1102, "band_changed": 0.055},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9882, "auroc_change": -0.0018, "auroc_change_ci95": [-0.0054, 0.0011], "auroc_passed_only": 0.988, "mean_shift_points": 1.46, "mean_abs_shift_points": 2.53, "mean_p_pos_points": 81.6, "mean_p_neg_points": 7.0, "pos_in_high_band": 0.8261, "pos_in_low_band": 0.0435, "neg_in_high_band": 0.0154, "band_changed": 0.055},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9026, "auroc_change": -0.0044, "auroc_change_ci95": [-0.0225, 0.0119], "auroc_passed_only": 0.9026, "mean_shift_points": -1.92, "mean_abs_shift_points": 3.21, "mean_p_pos_points": 29.68, "mean_p_neg_points": 7.32, "pos_in_high_band": 0.5667, "pos_in_low_band": 0.05, "neg_in_high_band": 0.0818, "band_changed": 0.1118}
+   },
+   "max_auroc_drop": 0.0172,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -3.17,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 5.42,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "dark_invert",
+   "description": "Colors inverted",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9865,
+    "ptbxl": 0.98,
+    "chongqing": 0.9941
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9847, "auroc_change": 0.0001, "auroc_change_ci95": [-0.0063, 0.0077], "auroc_passed_only": 0.9841, "mean_shift_points": -0.01, "mean_abs_shift_points": 2.08, "mean_p_pos_points": 77.12, "mean_p_neg_points": 2.04, "pos_in_high_band": 0.898, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0199, "band_changed": 0.085},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9925, "auroc_change": -0.0031, "auroc_change_ci95": [-0.0101, 0.0006], "auroc_passed_only": 0.9928, "mean_shift_points": -1.46, "mean_abs_shift_points": 1.75, "mean_p_pos_points": 66.15, "mean_p_neg_points": 0.36, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0263, "neg_in_high_band": 0.0, "band_changed": 0.045},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9314, "auroc_change": -0.017, "auroc_change_ci95": [-0.0312, -0.0038], "auroc_passed_only": 0.9288, "mean_shift_points": -1.53, "mean_abs_shift_points": 5.17, "mean_p_pos_points": 57.95, "mean_p_neg_points": 9.05, "pos_in_high_band": 0.8358, "pos_in_low_band": 0.1642, "neg_in_high_band": 0.1339, "band_changed": 0.035},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9872, "auroc_change": -0.0028, "auroc_change_ci95": [-0.0071, 0.0002], "auroc_passed_only": 0.9868, "mean_shift_points": -0.08, "mean_abs_shift_points": 2.57, "mean_p_pos_points": 78.46, "mean_p_neg_points": 6.3, "pos_in_high_band": 0.7536, "pos_in_low_band": 0.087, "neg_in_high_band": 0.0154, "band_changed": 0.06},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9018, "auroc_change": -0.0052, "auroc_change_ci95": [-0.0257, 0.0144], "auroc_passed_only": 0.9014, "mean_shift_points": -0.77, "mean_abs_shift_points": 3.51, "mean_p_pos_points": 31.44, "mean_p_neg_points": 8.14, "pos_in_high_band": 0.6833, "pos_in_low_band": 0.05, "neg_in_high_band": 0.0909, "band_changed": 0.1353}
+   },
+   "max_auroc_drop": 0.017,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -1.53,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 5.17,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "blue_nogrid",
+   "description": "Blue traces, no grid",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9919,
+    "ptbxl": 0.995,
+    "chongqing": 0.9882
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9836, "auroc_change": -0.0009, "auroc_change_ci95": [-0.0037, 0.0011], "auroc_passed_only": 0.9833, "mean_shift_points": -0.26, "mean_abs_shift_points": 0.77, "mean_p_pos_points": 77.72, "mean_p_neg_points": 1.52, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0199, "band_changed": 0.005},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9963, "auroc_change": 0.0006, "auroc_change_ci95": [-0.001, 0.0032], "auroc_passed_only": 0.9964, "mean_shift_points": 0.07, "mean_abs_shift_points": 0.48, "mean_p_pos_points": 74.22, "mean_p_neg_points": 0.35, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.01},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9483, "auroc_change": -0.0001, "auroc_change_ci95": [-0.0053, 0.005], "auroc_passed_only": 0.9476, "mean_shift_points": -0.88, "mean_abs_shift_points": 1.97, "mean_p_pos_points": 62.77, "mean_p_neg_points": 7.92, "pos_in_high_band": 0.8657, "pos_in_low_band": 0.1194, "neg_in_high_band": 0.0945, "band_changed": 0.025},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9897, "auroc_change": -0.0002, "auroc_change_ci95": [-0.0019, 0.0017], "auroc_passed_only": 0.9897, "mean_shift_points": 0.45, "mean_abs_shift_points": 1.1, "mean_p_pos_points": 80.75, "mean_p_neg_points": 5.89, "pos_in_high_band": 0.8261, "pos_in_low_band": 0.058, "neg_in_high_band": 0.0154, "band_changed": 0.03},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9112, "auroc_change": 0.0042, "auroc_change_ci95": [-0.0032, 0.0122], "auroc_passed_only": 0.9114, "mean_shift_points": -0.53, "mean_abs_shift_points": 1.18, "mean_p_pos_points": 33.04, "mean_p_neg_points": 7.64, "pos_in_high_band": 0.6667, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.0727, "band_changed": 0.0529}
+   },
+   "max_auroc_drop": 0.0009,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": -0.88,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 1.97,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "red_nogrid",
+   "description": "Red traces, no grid",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9919,
+    "ptbxl": 0.995,
+    "chongqing": 0.9882
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9836, "auroc_change": -0.0009, "auroc_change_ci95": [-0.0037, 0.0011], "auroc_passed_only": 0.9833, "mean_shift_points": -0.32, "mean_abs_shift_points": 0.8, "mean_p_pos_points": 77.51, "mean_p_neg_points": 1.51, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0199, "band_changed": 0.005},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9961, "auroc_change": 0.0005, "auroc_change_ci95": [-0.0017, 0.0032], "auroc_passed_only": 0.9962, "mean_shift_points": 0.15, "mean_abs_shift_points": 0.44, "mean_p_pos_points": 74.61, "mean_p_neg_points": 0.35, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0263, "neg_in_high_band": 0.0062, "band_changed": 0.015},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9483, "auroc_change": -0.0001, "auroc_change_ci95": [-0.0056, 0.0055], "auroc_passed_only": 0.9476, "mean_shift_points": -0.98, "mean_abs_shift_points": 1.98, "mean_p_pos_points": 62.65, "mean_p_neg_points": 7.85, "pos_in_high_band": 0.8657, "pos_in_low_band": 0.1194, "neg_in_high_band": 0.0945, "band_changed": 0.025},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9897, "auroc_change": -0.0002, "auroc_change_ci95": [-0.0019, 0.0017], "auroc_passed_only": 0.9897, "mean_shift_points": 0.55, "mean_abs_shift_points": 1.14, "mean_p_pos_points": 80.85, "mean_p_neg_points": 5.98, "pos_in_high_band": 0.8406, "pos_in_low_band": 0.058, "neg_in_high_band": 0.0154, "band_changed": 0.035},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9121, "auroc_change": 0.0052, "auroc_change_ci95": [-0.0024, 0.0132], "auroc_passed_only": 0.9123, "mean_shift_points": -0.49, "mean_abs_shift_points": 1.22, "mean_p_pos_points": 33.17, "mean_p_neg_points": 7.62, "pos_in_high_band": 0.6667, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.0727, "band_changed": 0.0529}
+   },
+   "max_auroc_drop": 0.0009,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": -0.98,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 1.98,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "pinkgrid_faint",
+   "description": "Strong pink grid, thin traces",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9162,
+    "ptbxl": 0.93,
+    "chongqing": 0.9
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9239, "auroc_change": -0.0607, "auroc_change_ci95": [-0.0972, -0.0273], "auroc_passed_only": 0.9284, "mean_shift_points": -11.25, "mean_abs_shift_points": 13.39, "mean_p_pos_points": 29.87, "mean_p_neg_points": 2.5, "pos_in_high_band": 0.4694, "pos_in_low_band": 0.0816, "neg_in_high_band": 0.0199, "band_changed": 0.26},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9812, "auroc_change": -0.0145, "auroc_change_ci95": [-0.0273, -0.005], "auroc_passed_only": 0.979, "mean_shift_points": -6.6, "mean_abs_shift_points": 7.76, "mean_p_pos_points": 36.98, "mean_p_neg_points": 0.84, "pos_in_high_band": 0.5526, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.3},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.8419, "auroc_change": -0.1065, "auroc_change_ci95": [-0.1573, -0.0643], "auroc_passed_only": 0.844, "mean_shift_points": 7.07, "mean_abs_shift_points": 14.8, "mean_p_pos_points": 60.48, "mean_p_neg_points": 20.96, "pos_in_high_band": 0.806, "pos_in_low_band": 0.194, "neg_in_high_band": 0.3071, "band_changed": 0.215},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9581, "auroc_change": -0.0319, "auroc_change_ci95": [-0.0532, -0.0153], "auroc_passed_only": 0.9531, "mean_shift_points": -5.24, "mean_abs_shift_points": 9.63, "mean_p_pos_points": 59.81, "mean_p_neg_points": 8.41, "pos_in_high_band": 0.3913, "pos_in_low_band": 0.2609, "neg_in_high_band": 0.0231, "band_changed": 0.17},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.7965, "auroc_change": -0.1105, "auroc_change_ci95": [-0.17, -0.0537], "auroc_passed_only": 0.8185, "mean_shift_points": 0.16, "mean_abs_shift_points": 10.28, "mean_p_pos_points": 27.13, "mean_p_neg_points": 11.92, "pos_in_high_band": 0.5, "pos_in_low_band": 0.0667, "neg_in_high_band": 0.1727, "band_changed": 0.3353}
+   },
+   "max_auroc_drop": 0.1105,
+   "max_auroc_drop_head": "omi",
+   "max_mean_shift_points": -11.25,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 14.8,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "photocopy",
+   "description": "Low contrast gray photocopy",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9892,
+    "ptbxl": 0.995,
+    "chongqing": 0.9824
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9822, "auroc_change": -0.0024, "auroc_change_ci95": [-0.0068, 0.0007], "auroc_passed_only": 0.9818, "mean_shift_points": -1.43, "mean_abs_shift_points": 2.06, "mean_p_pos_points": 72.77, "mean_p_neg_points": 1.58, "pos_in_high_band": 0.8571, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0132, "band_changed": 0.025},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9903, "auroc_change": -0.0054, "auroc_change_ci95": [-0.0179, 0.0002], "auroc_passed_only": 0.9904, "mean_shift_points": -0.47, "mean_abs_shift_points": 1.13, "mean_p_pos_points": 71.6, "mean_p_neg_points": 0.29, "pos_in_high_band": 0.8684, "pos_in_low_band": 0.0263, "neg_in_high_band": 0.0, "band_changed": 0.045},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9363, "auroc_change": -0.0121, "auroc_change_ci95": [-0.0276, -0.0004], "auroc_passed_only": 0.9356, "mean_shift_points": -1.28, "mean_abs_shift_points": 2.98, "mean_p_pos_points": 61.37, "mean_p_neg_points": 8.08, "pos_in_high_band": 0.8209, "pos_in_low_band": 0.1343, "neg_in_high_band": 0.1102, "band_changed": 0.065},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9882, "auroc_change": -0.0018, "auroc_change_ci95": [-0.0051, 0.0012], "auroc_passed_only": 0.9881, "mean_shift_points": 1.87, "mean_abs_shift_points": 2.35, "mean_p_pos_points": 82.66, "mean_p_neg_points": 7.09, "pos_in_high_band": 0.8551, "pos_in_low_band": 0.0435, "neg_in_high_band": 0.0231, "band_changed": 0.045},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9042, "auroc_change": -0.0027, "auroc_change_ci95": [-0.0171, 0.0119], "auroc_passed_only": 0.9052, "mean_shift_points": -0.85, "mean_abs_shift_points": 2.81, "mean_p_pos_points": 32.41, "mean_p_neg_points": 7.49, "pos_in_high_band": 0.6667, "pos_in_low_band": 0.0667, "neg_in_high_band": 0.0909, "band_changed": 0.1}
+   },
+   "max_auroc_drop": 0.0121,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 1.87,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 2.98,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "gain10_nopulse",
+   "description": "No calibration pulse",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9865,
+    "ptbxl": 0.995,
+    "chongqing": 0.9765
+   },
+   "second_sample": {
+    "n_pictures": 228,
+    "input_check_pass": 1.0,
+    "max_auroc_drop": 0.0038,
+    "max_auroc_drop_head": "lvh",
+    "max_mean_shift_points": -0.26,
+    "max_mean_shift_head": "av_block_1",
+    "max_mean_abs_shift_points": 2.73,
+    "accuracy_kept": true
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9853, "auroc_change": 0.0007, "auroc_change_ci95": [-0.0048, 0.0069], "auroc_passed_only": 0.985, "mean_shift_points": -0.45, "mean_abs_shift_points": 1.98, "mean_p_pos_points": 76.14, "mean_p_neg_points": 1.78, "pos_in_high_band": 0.898, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0199, "band_changed": 0.035},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9977, "auroc_change": 0.0021, "auroc_change_ci95": [0.0, 0.0066], "auroc_passed_only": 0.9977, "mean_shift_points": 0.26, "mean_abs_shift_points": 1.01, "mean_p_pos_points": 75.24, "mean_p_neg_points": 0.34, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.035},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9462, "auroc_change": -0.0022, "auroc_change_ci95": [-0.0116, 0.0063], "auroc_passed_only": 0.9455, "mean_shift_points": -0.8, "mean_abs_shift_points": 3.29, "mean_p_pos_points": 62.68, "mean_p_neg_points": 7.96, "pos_in_high_band": 0.8507, "pos_in_low_band": 0.1194, "neg_in_high_band": 0.1181, "band_changed": 0.08},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9895, "auroc_change": -0.0004, "auroc_change_ci95": [-0.0046, 0.0037], "auroc_passed_only": 0.9894, "mean_shift_points": 0.11, "mean_abs_shift_points": 2.41, "mean_p_pos_points": 80.13, "mean_p_neg_points": 5.63, "pos_in_high_band": 0.7971, "pos_in_low_band": 0.087, "neg_in_high_band": 0.0077, "band_changed": 0.055},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9145, "auroc_change": 0.0076, "auroc_change_ci95": [-0.0068, 0.0221], "auroc_passed_only": 0.9122, "mean_shift_points": -0.02, "mean_abs_shift_points": 2.47, "mean_p_pos_points": 34.05, "mean_p_neg_points": 7.87, "pos_in_high_band": 0.6833, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.0909, "band_changed": 0.0882},
+    "lvh": {"sample": "second", "dataset": "ptbxl", "n": 225, "n_pos": 73, "auroc": 0.9342, "auroc_change": -0.0038, "auroc_change_ci95": [-0.0121, 0.0034], "auroc_passed_only": 0.9342, "mean_shift_points": -0.13, "mean_abs_shift_points": 1.98, "mean_p_pos_points": 48.97, "mean_p_neg_points": 3.44, "pos_in_high_band": 0.8356, "pos_in_low_band": 0.137, "neg_in_high_band": 0.0789, "band_changed": 0.0702},
+    "low_voltage": {"sample": "second", "dataset": "ptbxl", "n": 228, "n_pos": 18, "auroc": 0.945, "auroc_change": 0.0032, "auroc_change_ci95": [-0.0098, 0.0164], "auroc_passed_only": 0.945, "mean_shift_points": -0.17, "mean_abs_shift_points": 0.27, "mean_p_pos_points": 5.1, "mean_p_neg_points": 0.76, "pos_in_high_band": null, "pos_in_low_band": null, "neg_in_high_band": null, "band_changed": null},
+    "av_block_1": {"sample": "second", "dataset": "ptbxl", "n": 224, "n_pos": 47, "auroc": 0.9666, "auroc_change": 0.0101, "auroc_change_ci95": [-0.0018, 0.0238], "auroc_passed_only": 0.9666, "mean_shift_points": -0.26, "mean_abs_shift_points": 2.73, "mean_p_pos_points": 44.96, "mean_p_neg_points": 3.44, "pos_in_high_band": 0.9149, "pos_in_low_band": 0.0213, "neg_in_high_band": 0.0904, "band_changed": 0.0789}
+   },
+   "max_auroc_drop": 0.0022,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -0.8,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 3.29,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "gain5_pulse",
+   "description": "Gain 5 mm/mV, with pulse",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9892,
+    "ptbxl": 0.99,
+    "chongqing": 0.9882
+   },
+   "second_sample": {
+    "n_pictures": 228,
+    "input_check_pass": 1.0,
+    "max_auroc_drop": 0.0221,
+    "max_auroc_drop_head": "lvh",
+    "max_mean_shift_points": -10.75,
+    "max_mean_shift_head": "lvh",
+    "max_mean_abs_shift_points": 10.76,
+    "accuracy_kept": false
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9797, "auroc_change": -0.0049, "auroc_change_ci95": [-0.0114, -0.0001], "auroc_passed_only": 0.9789, "mean_shift_points": 1.1, "mean_abs_shift_points": 2.96, "mean_p_pos_points": 78.45, "mean_p_neg_points": 3.08, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0265, "band_changed": 0.12},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9977, "auroc_change": 0.0021, "auroc_change_ci95": [-0.0002, 0.0069], "auroc_passed_only": 0.9977, "mean_shift_points": -0.28, "mean_abs_shift_points": 1.49, "mean_p_pos_points": 72.04, "mean_p_neg_points": 0.43, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.03},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9278, "auroc_change": -0.0206, "auroc_change_ci95": [-0.0408, -0.002], "auroc_passed_only": 0.927, "mean_shift_points": 3.31, "mean_abs_shift_points": 6.33, "mean_p_pos_points": 66.11, "mean_p_neg_points": 11.77, "pos_in_high_band": 0.8507, "pos_in_low_band": 0.1343, "neg_in_high_band": 0.1575, "band_changed": 0.08},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9876, "auroc_change": -0.0023, "auroc_change_ci95": [-0.0088, 0.0033], "auroc_passed_only": 0.9874, "mean_shift_points": -0.82, "mean_abs_shift_points": 3.05, "mean_p_pos_points": 77.9, "mean_p_neg_points": 5.56, "pos_in_high_band": 0.7391, "pos_in_low_band": 0.1159, "neg_in_high_band": 0.0231, "band_changed": 0.06},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.893, "auroc_change": -0.0139, "auroc_change_ci95": [-0.0329, 0.0066], "auroc_passed_only": 0.8908, "mean_shift_points": -0.84, "mean_abs_shift_points": 3.73, "mean_p_pos_points": 31.06, "mean_p_neg_points": 8.23, "pos_in_high_band": 0.5667, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.1, "band_changed": 0.1647},
+    "lvh": {"sample": "second", "dataset": "ptbxl", "n": 225, "n_pos": 73, "auroc": 0.9159, "auroc_change": -0.0221, "auroc_change_ci95": [-0.0394, -0.008], "auroc_passed_only": 0.9159, "mean_shift_points": -10.75, "mean_abs_shift_points": 10.76, "mean_p_pos_points": 20.67, "mean_p_neg_points": 1.16, "pos_in_high_band": 0.589, "pos_in_low_band": 0.3014, "neg_in_high_band": 0.0132, "band_changed": 0.1711},
+    "low_voltage": {"sample": "second", "dataset": "ptbxl", "n": 228, "n_pos": 18, "auroc": 0.9254, "auroc_change": -0.0164, "auroc_change_ci95": [-0.0354, -0.0013], "auroc_passed_only": 0.9254, "mean_shift_points": 1.33, "mean_abs_shift_points": 1.35, "mean_p_pos_points": 10.72, "mean_p_neg_points": 1.9, "pos_in_high_band": null, "pos_in_low_band": null, "neg_in_high_band": null, "band_changed": null},
+    "av_block_1": {"sample": "second", "dataset": "ptbxl", "n": 224, "n_pos": 47, "auroc": 0.9455, "auroc_change": -0.0109, "auroc_change_ci95": [-0.0299, 0.0069], "auroc_passed_only": 0.9455, "mean_shift_points": -0.78, "mean_abs_shift_points": 3.59, "mean_p_pos_points": 39.6, "mean_p_neg_points": 4.33, "pos_in_high_band": 0.9362, "pos_in_low_band": 0.0426, "neg_in_high_band": 0.1356, "band_changed": 0.1228}
+   },
+   "max_auroc_drop": 0.0206,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 3.31,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 6.33,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "gain5_nopulse",
+   "description": "Gain 5 mm/mV, no pulse",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9784,
+    "ptbxl": 0.985,
+    "chongqing": 0.9706
+   },
+   "second_sample": {
+    "n_pictures": 228,
+    "input_check_pass": 0.9956,
+    "max_auroc_drop": 0.0335,
+    "max_auroc_drop_head": "lvh",
+    "max_mean_shift_points": -10.23,
+    "max_mean_shift_head": "lvh",
+    "max_mean_abs_shift_points": 10.26,
+    "accuracy_kept": false
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9804, "auroc_change": -0.0042, "auroc_change_ci95": [-0.0128, 0.0033], "auroc_passed_only": 0.9794, "mean_shift_points": 0.77, "mean_abs_shift_points": 3.6, "mean_p_pos_points": 76.2, "mean_p_neg_points": 3.37, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0331, "band_changed": 0.11},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9989, "auroc_change": 0.0032, "auroc_change_ci95": [0.0, 0.0103], "auroc_passed_only": 0.9988, "mean_shift_points": -0.07, "mean_abs_shift_points": 1.59, "mean_p_pos_points": 73.33, "mean_p_neg_points": 0.38, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.035},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9441, "auroc_change": -0.0043, "auroc_change_ci95": [-0.0231, 0.012], "auroc_passed_only": 0.9422, "mean_shift_points": 1.99, "mean_abs_shift_points": 5.88, "mean_p_pos_points": 66.74, "mean_p_neg_points": 9.91, "pos_in_high_band": 0.8806, "pos_in_low_band": 0.1045, "neg_in_high_band": 0.126, "band_changed": 0.075},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9884, "auroc_change": -0.0016, "auroc_change_ci95": [-0.0097, 0.0052], "auroc_passed_only": 0.9881, "mean_shift_points": -0.37, "mean_abs_shift_points": 3.15, "mean_p_pos_points": 79.25, "mean_p_neg_points": 5.41, "pos_in_high_band": 0.7536, "pos_in_low_band": 0.1014, "neg_in_high_band": 0.0308, "band_changed": 0.07},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.89, "auroc_change": -0.017, "auroc_change_ci95": [-0.041, 0.0054], "auroc_passed_only": 0.8915, "mean_shift_points": -0.6, "mean_abs_shift_points": 4.12, "mean_p_pos_points": 31.22, "mean_p_neg_points": 8.52, "pos_in_high_band": 0.5833, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.0909, "band_changed": 0.1588},
+    "lvh": {"sample": "second", "dataset": "ptbxl", "n": 225, "n_pos": 73, "auroc": 0.9045, "auroc_change": -0.0335, "auroc_change_ci95": [-0.0549, -0.0147], "auroc_passed_only": 0.9041, "mean_shift_points": -10.23, "mean_abs_shift_points": 10.26, "mean_p_pos_points": 22.12, "mean_p_neg_points": 1.23, "pos_in_high_band": 0.5616, "pos_in_low_band": 0.3288, "neg_in_high_band": 0.0066, "band_changed": 0.1842},
+    "low_voltage": {"sample": "second", "dataset": "ptbxl", "n": 228, "n_pos": 18, "auroc": 0.9397, "auroc_change": -0.0021, "auroc_change_ci95": [-0.0254, 0.0189], "auroc_passed_only": 0.9429, "mean_shift_points": 1.12, "mean_abs_shift_points": 1.23, "mean_p_pos_points": 10.69, "mean_p_neg_points": 1.68, "pos_in_high_band": null, "pos_in_low_band": null, "neg_in_high_band": null, "band_changed": null},
+    "av_block_1": {"sample": "second", "dataset": "ptbxl", "n": 224, "n_pos": 47, "auroc": 0.9522, "auroc_change": -0.0043, "auroc_change_ci95": [-0.0197, 0.0121], "auroc_passed_only": 0.9522, "mean_shift_points": -0.37, "mean_abs_shift_points": 4.62, "mean_p_pos_points": 41.06, "mean_p_neg_points": 4.59, "pos_in_high_band": 0.9574, "pos_in_low_band": 0.0, "neg_in_high_band": 0.1243, "band_changed": 0.1447}
+   },
+   "max_auroc_drop": 0.017,
+   "max_auroc_drop_head": "omi",
+   "max_mean_shift_points": 1.99,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 5.88,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "gain20_pulse",
+   "description": "Gain 20 mm/mV, with pulse",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9784,
+    "ptbxl": 0.975,
+    "chongqing": 0.9824
+   },
+   "second_sample": {
+    "n_pictures": 228,
+    "input_check_pass": 0.9825,
+    "max_auroc_drop": 0.026,
+    "max_auroc_drop_head": "lvh",
+    "max_mean_shift_points": 11.4,
+    "max_mean_shift_head": "lvh",
+    "max_mean_abs_shift_points": 11.9,
+    "accuracy_kept": false
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9846, "auroc_change": 0.0, "auroc_change_ci95": [-0.0112, 0.0134], "auroc_passed_only": 0.985, "mean_shift_points": -2.83, "mean_abs_shift_points": 3.99, "mean_p_pos_points": 67.19, "mean_p_neg_points": 1.53, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0132, "band_changed": 0.075},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.994, "auroc_change": -0.0016, "auroc_change_ci95": [-0.0056, 0.001], "auroc_passed_only": 0.9946, "mean_shift_points": 0.24, "mean_abs_shift_points": 1.66, "mean_p_pos_points": 73.44, "mean_p_neg_points": 0.74, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.07},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9408, "auroc_change": -0.0076, "auroc_change_ci95": [-0.0248, 0.007], "auroc_passed_only": 0.9441, "mean_shift_points": -4.71, "mean_abs_shift_points": 6.2, "mean_p_pos_points": 54.53, "mean_p_neg_points": 6.4, "pos_in_high_band": 0.8507, "pos_in_low_band": 0.1493, "neg_in_high_band": 0.0945, "band_changed": 0.07},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.979, "auroc_change": -0.0109, "auroc_change_ci95": [-0.0218, -0.0035], "auroc_passed_only": 0.9782, "mean_shift_points": -3.62, "mean_abs_shift_points": 5.34, "mean_p_pos_points": 69.22, "mean_p_neg_points": 5.89, "pos_in_high_band": 0.5797, "pos_in_low_band": 0.1739, "neg_in_high_band": 0.0154, "band_changed": 0.125},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9115, "auroc_change": 0.0045, "auroc_change_ci95": [-0.0109, 0.0224], "auroc_passed_only": 0.91, "mean_shift_points": 0.53, "mean_abs_shift_points": 3.9, "mean_p_pos_points": 34.78, "mean_p_neg_points": 8.32, "pos_in_high_band": 0.6667, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.1091, "band_changed": 0.1824},
+    "lvh": {"sample": "second", "dataset": "ptbxl", "n": 225, "n_pos": 73, "auroc": 0.912, "auroc_change": -0.026, "auroc_change_ci95": [-0.0432, -0.0088], "auroc_passed_only": 0.9095, "mean_shift_points": 11.4, "mean_abs_shift_points": 11.9, "mean_p_pos_points": 64.47, "mean_p_neg_points": 12.91, "pos_in_high_band": 0.9315, "pos_in_low_band": 0.0548, "neg_in_high_band": 0.3355, "band_changed": 0.2763},
+    "low_voltage": {"sample": "second", "dataset": "ptbxl", "n": 228, "n_pos": 18, "auroc": 0.9474, "auroc_change": 0.0056, "auroc_change_ci95": [-0.0127, 0.0223], "auroc_passed_only": 0.9463, "mean_shift_points": -0.88, "mean_abs_shift_points": 0.89, "mean_p_pos_points": 2.01, "mean_p_neg_points": 0.25, "pos_in_high_band": null, "pos_in_low_band": null, "neg_in_high_band": null, "band_changed": null},
+    "av_block_1": {"sample": "second", "dataset": "ptbxl", "n": 224, "n_pos": 47, "auroc": 0.9638, "auroc_change": 0.0073, "auroc_change_ci95": [-0.0106, 0.0246], "auroc_passed_only": 0.9633, "mean_shift_points": -3.54, "mean_abs_shift_points": 4.68, "mean_p_pos_points": 36.91, "mean_p_neg_points": 1.8, "pos_in_high_band": 0.8298, "pos_in_low_band": 0.0851, "neg_in_high_band": 0.0734, "band_changed": 0.0658}
+   },
+   "max_auroc_drop": 0.0109,
+   "max_auroc_drop_head": "normal_ecg",
+   "max_mean_shift_points": -4.71,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 6.2,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "gain20_nopulse",
+   "description": "Gain 20 mm/mV, no pulse",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9703,
+    "ptbxl": 0.965,
+    "chongqing": 0.9765
+   },
+   "second_sample": {
+    "n_pictures": 228,
+    "input_check_pass": 0.9561,
+    "max_auroc_drop": 0.03,
+    "max_auroc_drop_head": "lvh",
+    "max_mean_shift_points": 11.35,
+    "max_mean_shift_head": "lvh",
+    "max_mean_abs_shift_points": 12.29,
+    "accuracy_kept": false
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9847, "auroc_change": 0.0001, "auroc_change_ci95": [-0.0092, 0.009], "auroc_passed_only": 0.9853, "mean_shift_points": -3.72, "mean_abs_shift_points": 4.36, "mean_p_pos_points": 64.51, "mean_p_neg_points": 1.22, "pos_in_high_band": 0.8367, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.0066, "band_changed": 0.085},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9919, "auroc_change": -0.0037, "auroc_change_ci95": [-0.0092, 0.0], "auroc_passed_only": 0.9931, "mean_shift_points": -0.4, "mean_abs_shift_points": 2.12, "mean_p_pos_points": 69.78, "mean_p_neg_points": 0.8, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.07},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9423, "auroc_change": -0.0061, "auroc_change_ci95": [-0.0219, 0.0075], "auroc_passed_only": 0.9532, "mean_shift_points": -4.62, "mean_abs_shift_points": 6.78, "mean_p_pos_points": 54.95, "mean_p_neg_points": 6.35, "pos_in_high_band": 0.791, "pos_in_low_band": 0.209, "neg_in_high_band": 0.0787, "band_changed": 0.08},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9825, "auroc_change": -0.0075, "auroc_change_ci95": [-0.0157, -0.0016], "auroc_passed_only": 0.9823, "mean_shift_points": -2.88, "mean_abs_shift_points": 5.38, "mean_p_pos_points": 71.52, "mean_p_neg_points": 5.79, "pos_in_high_band": 0.6377, "pos_in_low_band": 0.1159, "neg_in_high_band": 0.0154, "band_changed": 0.12},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9111, "auroc_change": 0.0041, "auroc_change_ci95": [-0.0193, 0.025], "auroc_passed_only": 0.9158, "mean_shift_points": 0.61, "mean_abs_shift_points": 4.39, "mean_p_pos_points": 34.59, "mean_p_neg_points": 8.55, "pos_in_high_band": 0.6667, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.0909, "band_changed": 0.1824},
+    "lvh": {"sample": "second", "dataset": "ptbxl", "n": 225, "n_pos": 73, "auroc": 0.908, "auroc_change": -0.03, "auroc_change_ci95": [-0.0474, -0.0132], "auroc_passed_only": 0.9038, "mean_shift_points": 11.35, "mean_abs_shift_points": 12.29, "mean_p_pos_points": 63.57, "mean_p_neg_points": 13.31, "pos_in_high_band": 0.9178, "pos_in_low_band": 0.0548, "neg_in_high_band": 0.3684, "band_changed": 0.2982},
+    "low_voltage": {"sample": "second", "dataset": "ptbxl", "n": 228, "n_pos": 18, "auroc": 0.9444, "auroc_change": 0.0026, "auroc_change_ci95": [-0.0178, 0.0233], "auroc_passed_only": 0.9417, "mean_shift_points": -0.93, "mean_abs_shift_points": 0.93, "mean_p_pos_points": 1.75, "mean_p_neg_points": 0.22, "pos_in_high_band": null, "pos_in_low_band": null, "neg_in_high_band": null, "band_changed": null},
+    "av_block_1": {"sample": "second", "dataset": "ptbxl", "n": 224, "n_pos": 47, "auroc": 0.9614, "auroc_change": 0.0049, "auroc_change_ci95": [-0.0089, 0.0198], "auroc_passed_only": 0.9589, "mean_shift_points": -3.3, "mean_abs_shift_points": 5.04, "mean_p_pos_points": 35.58, "mean_p_neg_points": 2.32, "pos_in_high_band": 0.8511, "pos_in_low_band": 0.0851, "neg_in_high_band": 0.0621, "band_changed": 0.0789}
+   },
+   "max_auroc_drop": 0.0075,
+   "max_auroc_drop_head": "normal_ecg",
+   "max_mean_shift_points": -4.62,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 6.78,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "speed50_pulse",
+   "description": "Speed 50 mm/s, with pulse",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9838,
+    "ptbxl": 0.975,
+    "chongqing": 0.9941
+   },
+   "second_sample": {
+    "n_pictures": 228,
+    "input_check_pass": 0.9912,
+    "max_auroc_drop": 0.0355,
+    "max_auroc_drop_head": "av_block_1",
+    "max_mean_shift_points": -4.76,
+    "max_mean_shift_head": "av_block_1",
+    "max_mean_abs_shift_points": 9.09,
+    "accuracy_kept": true
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9738, "auroc_change": -0.0108, "auroc_change_ci95": [-0.0241, 0.0014], "auroc_passed_only": 0.9748, "mean_shift_points": -6.45, "mean_abs_shift_points": 8.86, "mean_p_pos_points": 51.15, "mean_p_neg_points": 1.94, "pos_in_high_band": 0.7551, "pos_in_low_band": 0.0612, "neg_in_high_band": 0.0066, "band_changed": 0.14},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9971, "auroc_change": 0.0015, "auroc_change_ci95": [-0.0008, 0.0049], "auroc_passed_only": 0.9972, "mean_shift_points": 0.41, "mean_abs_shift_points": 2.29, "mean_p_pos_points": 74.92, "mean_p_neg_points": 0.6, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.05},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9191, "auroc_change": -0.0293, "auroc_change_ci95": [-0.0608, -0.0007], "auroc_passed_only": 0.9224, "mean_shift_points": -0.8, "mean_abs_shift_points": 8.43, "mean_p_pos_points": 60.97, "mean_p_neg_points": 8.59, "pos_in_high_band": 0.8209, "pos_in_low_band": 0.1791, "neg_in_high_band": 0.126, "band_changed": 0.08},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9774, "auroc_change": -0.0126, "auroc_change_ci95": [-0.0268, -0.0027], "auroc_passed_only": 0.9765, "mean_shift_points": 0.9, "mean_abs_shift_points": 5.04, "mean_p_pos_points": 79.31, "mean_p_neg_points": 7.51, "pos_in_high_band": 0.8261, "pos_in_low_band": 0.0725, "neg_in_high_band": 0.0385, "band_changed": 0.1},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8952, "auroc_change": -0.0118, "auroc_change_ci95": [-0.0443, 0.0219], "auroc_passed_only": 0.8945, "mean_shift_points": -0.62, "mean_abs_shift_points": 5.58, "mean_p_pos_points": 31.83, "mean_p_neg_points": 8.15, "pos_in_high_band": 0.6833, "pos_in_low_band": 0.0833, "neg_in_high_band": 0.0909, "band_changed": 0.2118},
+    "lvh": {"sample": "second", "dataset": "ptbxl", "n": 225, "n_pos": 73, "auroc": 0.9135, "auroc_change": -0.0245, "auroc_change_ci95": [-0.0423, -0.0076], "auroc_passed_only": 0.9131, "mean_shift_points": 0.14, "mean_abs_shift_points": 4.7, "mean_p_pos_points": 47.74, "mean_p_neg_points": 4.35, "pos_in_high_band": 0.7534, "pos_in_low_band": 0.1781, "neg_in_high_band": 0.1382, "band_changed": 0.1316},
+    "low_voltage": {"sample": "second", "dataset": "ptbxl", "n": 228, "n_pos": 18, "auroc": 0.9251, "auroc_change": -0.0167, "auroc_change_ci95": [-0.0392, 0.0021], "auroc_passed_only": 0.9244, "mean_shift_points": -0.22, "mean_abs_shift_points": 0.55, "mean_p_pos_points": 3.97, "mean_p_neg_points": 0.81, "pos_in_high_band": null, "pos_in_low_band": null, "neg_in_high_band": null, "band_changed": null},
+    "av_block_1": {"sample": "second", "dataset": "ptbxl", "n": 224, "n_pos": 47, "auroc": 0.921, "auroc_change": -0.0355, "auroc_change_ci95": [-0.068, -0.0056], "auroc_passed_only": 0.9175, "mean_shift_points": -4.76, "mean_abs_shift_points": 9.09, "mean_p_pos_points": 24.85, "mean_p_neg_points": 3.57, "pos_in_high_band": 0.8936, "pos_in_low_band": 0.0638, "neg_in_high_band": 0.1751, "band_changed": 0.1754}
+   },
+   "max_auroc_drop": 0.0293,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -6.45,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 8.86,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "speed50_nopulse",
+   "description": "Speed 50 mm/s, no pulse",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9784,
+    "ptbxl": 0.98,
+    "chongqing": 0.9765
+   },
+   "second_sample": {
+    "n_pictures": 228,
+    "input_check_pass": 0.9912,
+    "max_auroc_drop": 0.0333,
+    "max_auroc_drop_head": "av_block_1",
+    "max_mean_shift_points": -4.21,
+    "max_mean_shift_head": "av_block_1",
+    "max_mean_abs_shift_points": 9.35,
+    "accuracy_kept": true
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9663, "auroc_change": -0.0182, "auroc_change_ci95": [-0.0318, -0.0055], "auroc_passed_only": 0.9667, "mean_shift_points": -7.31, "mean_abs_shift_points": 9.22, "mean_p_pos_points": 47.43, "mean_p_neg_points": 2.01, "pos_in_high_band": 0.7551, "pos_in_low_band": 0.0612, "neg_in_high_band": 0.0199, "band_changed": 0.135},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9961, "auroc_change": 0.0005, "auroc_change_ci95": [-0.0032, 0.0054], "auroc_passed_only": 0.996, "mean_shift_points": 0.39, "mean_abs_shift_points": 3.13, "mean_p_pos_points": 73.79, "mean_p_neg_points": 0.85, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0185, "band_changed": 0.09},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.907, "auroc_change": -0.0414, "auroc_change_ci95": [-0.0757, -0.0108], "auroc_passed_only": 0.9051, "mean_shift_points": -1.77, "mean_abs_shift_points": 9.43, "mean_p_pos_points": 57.18, "mean_p_neg_points": 8.81, "pos_in_high_band": 0.791, "pos_in_low_band": 0.209, "neg_in_high_band": 0.1339, "band_changed": 0.105},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9729, "auroc_change": -0.0171, "auroc_change_ci95": [-0.0368, -0.0048], "auroc_passed_only": 0.972, "mean_shift_points": 0.77, "mean_abs_shift_points": 5.19, "mean_p_pos_points": 78.83, "mean_p_neg_points": 7.54, "pos_in_high_band": 0.7971, "pos_in_low_band": 0.087, "neg_in_high_band": 0.0385, "band_changed": 0.085},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8988, "auroc_change": -0.0082, "auroc_change_ci95": [-0.0376, 0.0221], "auroc_passed_only": 0.8985, "mean_shift_points": -0.2, "mean_abs_shift_points": 5.33, "mean_p_pos_points": 32.29, "mean_p_neg_points": 8.55, "pos_in_high_band": 0.65, "pos_in_low_band": 0.05, "neg_in_high_band": 0.1, "band_changed": 0.1941},
+    "lvh": {"sample": "second", "dataset": "ptbxl", "n": 225, "n_pos": 73, "auroc": 0.9202, "auroc_change": -0.0178, "auroc_change_ci95": [-0.0361, -0.002], "auroc_passed_only": 0.92, "mean_shift_points": 0.49, "mean_abs_shift_points": 4.54, "mean_p_pos_points": 48.91, "mean_p_neg_points": 4.33, "pos_in_high_band": 0.8219, "pos_in_low_band": 0.1096, "neg_in_high_band": 0.1118, "band_changed": 0.0921},
+    "low_voltage": {"sample": "second", "dataset": "ptbxl", "n": 228, "n_pos": 18, "auroc": 0.9159, "auroc_change": -0.0259, "auroc_change_ci95": [-0.0573, 0.0011], "auroc_passed_only": 0.9153, "mean_shift_points": -0.24, "mean_abs_shift_points": 0.58, "mean_p_pos_points": 3.93, "mean_p_neg_points": 0.78, "pos_in_high_band": null, "pos_in_low_band": null, "neg_in_high_band": null, "band_changed": null},
+    "av_block_1": {"sample": "second", "dataset": "ptbxl", "n": 224, "n_pos": 47, "auroc": 0.9232, "auroc_change": -0.0333, "auroc_change_ci95": [-0.0629, -0.0061], "auroc_passed_only": 0.9242, "mean_shift_points": -4.21, "mean_abs_shift_points": 9.35, "mean_p_pos_points": 25.49, "mean_p_neg_points": 3.76, "pos_in_high_band": 0.8511, "pos_in_low_band": 0.0426, "neg_in_high_band": 0.1582, "band_changed": 0.1711}
+   },
+   "max_auroc_drop": 0.0414,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": -7.31,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 9.43,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "limb6_3x2",
+   "description": "6 limb leads only, 3 rows of 2",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.1703,
+    "ptbxl": 0.13,
+    "chongqing": 0.2176
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9765, "auroc_change": -0.0081, "auroc_change_ci95": [-0.0202, 0.0001], "auroc_passed_only": null, "mean_shift_points": -2.1, "mean_abs_shift_points": 3.82, "mean_p_pos_points": 68.41, "mean_p_neg_points": 2.1, "pos_in_high_band": 0.8571, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0265, "band_changed": 0.09},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9825, "auroc_change": -0.0132, "auroc_change_ci95": [-0.0288, -0.0009], "auroc_passed_only": null, "mean_shift_points": -5.29, "mean_abs_shift_points": 7.49, "mean_p_pos_points": 43.9, "mean_p_neg_points": 0.84, "pos_in_high_band": 0.7105, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.27},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.8878, "auroc_change": -0.0606, "auroc_change_ci95": [-0.1017, -0.0257], "auroc_passed_only": null, "mean_shift_points": 11.36, "mean_abs_shift_points": 18.15, "mean_p_pos_points": 68.82, "mean_p_neg_points": 21.76, "pos_in_high_band": 0.9552, "pos_in_low_band": 0.0448, "neg_in_high_band": 0.3071, "band_changed": 0.215},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9818, "auroc_change": -0.0081, "auroc_change_ci95": [-0.0206, 0.0016], "auroc_passed_only": null, "mean_shift_points": -7.32, "mean_abs_shift_points": 9.0, "mean_p_pos_points": 62.0, "mean_p_neg_points": 3.99, "pos_in_high_band": 0.5072, "pos_in_low_band": 0.2609, "neg_in_high_band": 0.0, "band_changed": 0.18},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8755, "auroc_change": -0.0315, "auroc_change_ci95": [-0.0813, 0.0169], "auroc_passed_only": 0.897, "mean_shift_points": 3.32, "mean_abs_shift_points": 9.2, "mean_p_pos_points": 35.71, "mean_p_neg_points": 12.13, "pos_in_high_band": 0.7333, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.1545, "band_changed": 0.4294}
+   },
+   "max_auroc_drop": 0.0606,
+   "max_auroc_drop_head": "mi_any",
+   "max_mean_shift_points": 11.36,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 18.15,
+   "accuracy_kept": false,
+   "class": "B"
+  },
+  {
+   "name": "limb6_6x1",
+   "description": "6 limb leads only, 6 rows",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.2297,
+    "ptbxl": 0.205,
+    "chongqing": 0.2588
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9839, "auroc_change": -0.0007, "auroc_change_ci95": [-0.0076, 0.0054], "auroc_passed_only": 1.0, "mean_shift_points": -1.58, "mean_abs_shift_points": 4.63, "mean_p_pos_points": 71.67, "mean_p_neg_points": 1.73, "pos_in_high_band": 0.9184, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0199, "band_changed": 0.12},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9725, "auroc_change": -0.0231, "auroc_change_ci95": [-0.0464, -0.0049], "auroc_passed_only": 0.9962, "mean_shift_points": -2.28, "mean_abs_shift_points": 6.58, "mean_p_pos_points": 58.14, "mean_p_neg_points": 1.22, "pos_in_high_band": 0.7895, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.435},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.8799, "auroc_change": -0.0685, "auroc_change_ci95": [-0.1271, -0.0241], "auroc_passed_only": 0.8546, "mean_shift_points": 11.2, "mean_abs_shift_points": 19.68, "mean_p_pos_points": 67.99, "mean_p_neg_points": 22.42, "pos_in_high_band": 0.9254, "pos_in_low_band": 0.0597, "neg_in_high_band": 0.3622, "band_changed": 0.275},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9785, "auroc_change": -0.0115, "auroc_change_ci95": [-0.0283, 0.0008], "auroc_passed_only": 0.9598, "mean_shift_points": -9.37, "mean_abs_shift_points": 11.43, "mean_p_pos_points": 56.67, "mean_p_neg_points": 3.67, "pos_in_high_band": 0.4348, "pos_in_low_band": 0.3478, "neg_in_high_band": 0.0, "band_changed": 0.21},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8336, "auroc_change": -0.0733, "auroc_change_ci95": [-0.1369, -0.0148], "auroc_passed_only": 0.8238, "mean_shift_points": 8.04, "mean_abs_shift_points": 12.89, "mean_p_pos_points": 39.29, "mean_p_neg_points": 17.46, "pos_in_high_band": 0.7833, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.2455, "band_changed": 0.5235}
+   },
+   "max_auroc_drop": 0.0733,
+   "max_auroc_drop_head": "omi",
+   "max_mean_shift_points": 11.2,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 19.68,
+   "accuracy_kept": false,
+   "class": "B"
+  },
+  {
+   "name": "stacked",
+   "description": "Two ECGs, one above the other",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9892,
+    "ptbxl": 0.985,
+    "chongqing": 0.9941
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.8047, "auroc_change": -0.1799, "auroc_change_ci95": [-0.2474, -0.1225], "auroc_passed_only": 0.7991, "mean_shift_points": -1.0, "mean_abs_shift_points": 18.57, "mean_p_pos_points": 41.61, "mean_p_neg_points": 12.26, "pos_in_high_band": 0.5918, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.1391, "band_changed": 0.51, "auroc_other_ecg": 0.686},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.8912, "auroc_change": -0.1045, "auroc_change_ci95": [-0.1516, -0.0664], "auroc_passed_only": 0.8891, "mean_shift_points": -6.13, "mean_abs_shift_points": 12.85, "mean_p_pos_points": 24.34, "mean_p_neg_points": 4.4, "pos_in_high_band": 0.4474, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0864, "band_changed": 0.435, "auroc_other_ecg": 0.8278},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.7063, "auroc_change": -0.2421, "auroc_change_ci95": [-0.3148, -0.1725], "auroc_passed_only": 0.7057, "mean_shift_points": 11.81, "mean_abs_shift_points": 24.09, "mean_p_pos_points": 54.8, "mean_p_neg_points": 30.0, "pos_in_high_band": 0.7164, "pos_in_low_band": 0.2687, "neg_in_high_band": 0.4488, "band_changed": 0.315, "auroc_other_ecg": 0.6732},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.6873, "auroc_change": -0.3027, "auroc_change_ci95": [-0.3753, -0.2336], "auroc_passed_only": 0.6847, "mean_shift_points": -23.73, "mean_abs_shift_points": 27.72, "mean_p_pos_points": 10.08, "mean_p_neg_points": 6.34, "pos_in_high_band": 0.0145, "pos_in_low_band": 0.942, "neg_in_high_band": 0.0077, "band_changed": 0.345, "auroc_other_ecg": 0.4916},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.6314, "auroc_change": -0.2756, "auroc_change_ci95": [-0.3612, -0.1977], "auroc_passed_only": 0.6358, "mean_shift_points": 2.8, "mean_abs_shift_points": 14.1, "mean_p_pos_points": 22.97, "mean_p_neg_points": 18.28, "pos_in_high_band": 0.4167, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.2727, "band_changed": 0.5824, "auroc_other_ecg": 0.5532}
+   },
+   "max_auroc_drop": 0.3027,
+   "max_auroc_drop_head": "normal_ecg",
+   "max_mean_shift_points": -23.73,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 27.72,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "two_ecg_side_by_side",
+   "description": "Two ECGs side by side",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9622,
+    "ptbxl": 0.975,
+    "chongqing": 0.9471
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.7352, "auroc_change": -0.2494, "auroc_change_ci95": [-0.3214, -0.1821], "auroc_passed_only": 0.7414, "mean_shift_points": 12.08, "mean_abs_shift_points": 27.4, "mean_p_pos_points": 51.85, "mean_p_neg_points": 26.25, "pos_in_high_band": 0.7143, "pos_in_low_band": 0.0204, "neg_in_high_band": 0.3841, "band_changed": 0.645, "auroc_other_ecg": 0.777},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.8186, "auroc_change": -0.1771, "auroc_change_ci95": [-0.2421, -0.12], "auroc_passed_only": 0.8163, "mean_shift_points": -11.63, "mean_abs_shift_points": 14.83, "mean_p_pos_points": 4.85, "mean_p_neg_points": 2.18, "pos_in_high_band": 0.1053, "pos_in_low_band": 0.1053, "neg_in_high_band": 0.037, "band_changed": 0.465, "auroc_other_ecg": 0.8856},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.6642, "auroc_change": -0.2842, "auroc_change_ci95": [-0.3633, -0.2088], "auroc_passed_only": 0.668, "mean_shift_points": 13.39, "mean_abs_shift_points": 28.48, "mean_p_pos_points": 52.28, "mean_p_neg_points": 33.82, "pos_in_high_band": 0.7463, "pos_in_low_band": 0.2537, "neg_in_high_band": 0.5039, "band_changed": 0.37, "auroc_other_ecg": 0.7197},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.5133, "auroc_change": -0.4767, "auroc_change_ci95": [-0.5614, -0.3988], "auroc_passed_only": 0.512, "mean_shift_points": -22.59, "mean_abs_shift_points": 30.33, "mean_p_pos_points": 8.12, "mean_p_neg_points": 8.81, "pos_in_high_band": 0.0145, "pos_in_low_band": 0.971, "neg_in_high_band": 0.0077, "band_changed": 0.355, "auroc_other_ecg": 0.6741},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.5211, "auroc_change": -0.3859, "auroc_change_ci95": [-0.4743, -0.2978], "auroc_passed_only": 0.5165, "mean_shift_points": 7.2, "mean_abs_shift_points": 17.36, "mean_p_pos_points": 24.66, "mean_p_neg_points": 24.14, "pos_in_high_band": 0.4, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.4182, "band_changed": 0.6529, "auroc_other_ecg": 0.6161}
+   },
+   "max_auroc_drop": 0.4767,
+   "max_auroc_drop_head": "normal_ecg",
+   "max_mean_shift_points": -22.59,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 30.33,
+   "accuracy_kept": false,
+   "class": "C"
+  },
+  {
+   "name": "moire",
+   "description": "Screen moire pattern",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9459,
+    "ptbxl": 0.945,
+    "chongqing": 0.9471
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9823, "auroc_change": -0.0023, "auroc_change_ci95": [-0.0078, 0.0013], "auroc_passed_only": 0.9814, "mean_shift_points": -2.65, "mean_abs_shift_points": 2.73, "mean_p_pos_points": 68.81, "mean_p_neg_points": 1.25, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0132, "band_changed": 0.015},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9966, "auroc_change": 0.001, "auroc_change_ci95": [-0.0007, 0.0037], "auroc_passed_only": 0.9974, "mean_shift_points": 0.71, "mean_abs_shift_points": 0.8, "mean_p_pos_points": 76.94, "mean_p_neg_points": 0.5, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.025},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9482, "auroc_change": -0.0002, "auroc_change_ci95": [-0.0082, 0.0069], "auroc_passed_only": 0.9482, "mean_shift_points": -1.0, "mean_abs_shift_points": 2.51, "mean_p_pos_points": 62.6, "mean_p_neg_points": 7.6, "pos_in_high_band": 0.8657, "pos_in_low_band": 0.1194, "neg_in_high_band": 0.1024, "band_changed": 0.035},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9887, "auroc_change": -0.0012, "auroc_change_ci95": [-0.0046, 0.0014], "auroc_passed_only": 0.9877, "mean_shift_points": 0.83, "mean_abs_shift_points": 1.56, "mean_p_pos_points": 81.35, "mean_p_neg_points": 6.09, "pos_in_high_band": 0.8406, "pos_in_low_band": 0.058, "neg_in_high_band": 0.0154, "band_changed": 0.02},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9079, "auroc_change": 0.0009, "auroc_change_ci95": [-0.0106, 0.0131], "auroc_passed_only": 0.9084, "mean_shift_points": 1.08, "mean_abs_shift_points": 2.29, "mean_p_pos_points": 35.42, "mean_p_neg_points": 8.82, "pos_in_high_band": 0.7333, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.1455, "band_changed": 0.0706}
+   },
+   "max_auroc_drop": 0.0023,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": -2.65,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 2.73,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "monitor_photo",
+   "description": "Photo of a monitor",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9703,
+    "ptbxl": 0.975,
+    "chongqing": 0.9647
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9692, "auroc_change": -0.0154, "auroc_change_ci95": [-0.0326, -0.0013], "auroc_passed_only": 0.9676, "mean_shift_points": -4.28, "mean_abs_shift_points": 4.99, "mean_p_pos_points": 61.76, "mean_p_neg_points": 1.37, "pos_in_high_band": 0.8163, "pos_in_low_band": 0.0612, "neg_in_high_band": 0.0132, "band_changed": 0.06},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9972, "auroc_change": 0.0016, "auroc_change_ci95": [0.0, 0.0047], "auroc_passed_only": 0.9975, "mean_shift_points": 1.59, "mean_abs_shift_points": 1.73, "mean_p_pos_points": 81.43, "mean_p_neg_points": 0.53, "pos_in_high_band": 0.9211, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0062, "band_changed": 0.065},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9575, "auroc_change": 0.009, "auroc_change_ci95": [-0.008, 0.0268], "auroc_passed_only": 0.9555, "mean_shift_points": -3.36, "mean_abs_shift_points": 5.9, "mean_p_pos_points": 59.05, "mean_p_neg_points": 6.13, "pos_in_high_band": 0.806, "pos_in_low_band": 0.194, "neg_in_high_band": 0.0709, "band_changed": 0.08},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9868, "auroc_change": -0.0031, "auroc_change_ci95": [-0.0098, 0.0015], "auroc_passed_only": 0.9863, "mean_shift_points": 3.31, "mean_abs_shift_points": 4.24, "mean_p_pos_points": 84.55, "mean_p_neg_points": 8.16, "pos_in_high_band": 0.8551, "pos_in_low_band": 0.0435, "neg_in_high_band": 0.0308, "band_changed": 0.08},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9073, "auroc_change": 0.0003, "auroc_change_ci95": [-0.0254, 0.0251], "auroc_passed_only": 0.9054, "mean_shift_points": 1.98, "mean_abs_shift_points": 4.52, "mean_p_pos_points": 36.86, "mean_p_neg_points": 9.43, "pos_in_high_band": 0.7667, "pos_in_low_band": 0.0333, "neg_in_high_band": 0.1545, "band_changed": 0.2059}
+   },
+   "max_auroc_drop": 0.0154,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": -4.28,
+   "max_mean_shift_head": "afib_flutter",
+   "max_mean_abs_shift_points": 5.9,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "glare_v1v3",
+   "description": "Glare spot over V1 to V3",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9595,
+    "ptbxl": 0.965,
+    "chongqing": 0.9529
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9838, "auroc_change": -0.0008, "auroc_change_ci95": [-0.0047, 0.003], "auroc_passed_only": 0.9844, "mean_shift_points": -0.19, "mean_abs_shift_points": 1.51, "mean_p_pos_points": 76.42, "mean_p_neg_points": 2.03, "pos_in_high_band": 0.898, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0265, "band_changed": 0.04},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9899, "auroc_change": -0.0057, "auroc_change_ci95": [-0.0179, 0.0], "auroc_passed_only": 0.9903, "mean_shift_points": -0.61, "mean_abs_shift_points": 1.38, "mean_p_pos_points": 70.7, "mean_p_neg_points": 0.33, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0263, "neg_in_high_band": 0.0062, "band_changed": 0.04},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9328, "auroc_change": -0.0156, "auroc_change_ci95": [-0.0341, 0.003], "auroc_passed_only": 0.9317, "mean_shift_points": 0.42, "mean_abs_shift_points": 7.25, "mean_p_pos_points": 59.81, "mean_p_neg_points": 10.75, "pos_in_high_band": 0.8955, "pos_in_low_band": 0.1045, "neg_in_high_band": 0.1339, "band_changed": 0.09},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9862, "auroc_change": -0.0038, "auroc_change_ci95": [-0.0103, 0.0017], "auroc_passed_only": 0.9855, "mean_shift_points": -1.99, "mean_abs_shift_points": 3.72, "mean_p_pos_points": 73.81, "mean_p_neg_points": 5.85, "pos_in_high_band": 0.6957, "pos_in_low_band": 0.087, "neg_in_high_band": 0.0077, "band_changed": 0.085},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.8847, "auroc_change": -0.0223, "auroc_change_ci95": [-0.0514, 0.0048], "auroc_passed_only": 0.8817, "mean_shift_points": -1.41, "mean_abs_shift_points": 4.11, "mean_p_pos_points": 29.73, "mean_p_neg_points": 8.08, "pos_in_high_band": 0.5333, "pos_in_low_band": 0.0833, "neg_in_high_band": 0.0727, "band_changed": 0.1471}
+   },
+   "max_auroc_drop": 0.0223,
+   "max_auroc_drop_head": "omi",
+   "max_mean_shift_points": -1.99,
+   "max_mean_shift_head": "normal_ecg",
+   "max_mean_abs_shift_points": 7.25,
+   "accuracy_kept": true,
+   "class": "A"
+  },
+  {
+   "name": "finger_corner",
+   "description": "Finger over bottom right corner",
+   "n_pictures": 370,
+   "n_blank": 0,
+   "input_check_pass": {
+    "all": 0.9838,
+    "ptbxl": 0.99,
+    "chongqing": 0.9765
+   },
+   "heads": {
+    "afib_flutter": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 49, "auroc": 0.9823, "auroc_change": -0.0023, "auroc_change_ci95": [-0.0052, -0.0003], "auroc_passed_only": 0.982, "mean_shift_points": 0.39, "mean_abs_shift_points": 0.63, "mean_p_pos_points": 78.26, "mean_p_neg_points": 2.2, "pos_in_high_band": 0.8776, "pos_in_low_band": 0.0408, "neg_in_high_band": 0.0265, "band_changed": 0.01},
+    "lbbb": {"sample": "main", "dataset": "ptbxl", "n": 200, "n_pos": 38, "auroc": 0.9963, "auroc_change": 0.0006, "auroc_change_ci95": [-0.0005, 0.0027], "auroc_passed_only": 0.9965, "mean_shift_points": -0.2, "mean_abs_shift_points": 0.49, "mean_p_pos_points": 72.74, "mean_p_neg_points": 0.37, "pos_in_high_band": 0.8947, "pos_in_low_band": 0.0, "neg_in_high_band": 0.0, "band_changed": 0.01},
+    "mi_any": {"sample": "main", "dataset": "ptbxl", "n": 194, "n_pos": 67, "auroc": 0.9475, "auroc_change": -0.0009, "auroc_change_ci95": [-0.005, 0.0032], "auroc_passed_only": 0.9463, "mean_shift_points": 0.44, "mean_abs_shift_points": 1.27, "mean_p_pos_points": 64.54, "mean_p_neg_points": 8.83, "pos_in_high_band": 0.8806, "pos_in_low_band": 0.1194, "neg_in_high_band": 0.1339, "band_changed": 0.02},
+    "normal_ecg": {"sample": "main", "dataset": "ptbxl", "n": 199, "n_pos": 69, "auroc": 0.9901, "auroc_change": 0.0001, "auroc_change_ci95": [-0.0012, 0.0014], "auroc_passed_only": 0.9899, "mean_shift_points": -0.15, "mean_abs_shift_points": 0.74, "mean_p_pos_points": 79.69, "mean_p_neg_points": 5.51, "pos_in_high_band": 0.7971, "pos_in_low_band": 0.0725, "neg_in_high_band": 0.0154, "band_changed": 0.02},
+    "omi": {"sample": "main", "dataset": "chongqing", "n": 170, "n_pos": 60, "auroc": 0.9059, "auroc_change": -0.0011, "auroc_change_ci95": [-0.0095, 0.0073], "auroc_passed_only": 0.9037, "mean_shift_points": -0.39, "mean_abs_shift_points": 0.92, "mean_p_pos_points": 32.91, "mean_p_neg_points": 7.93, "pos_in_high_band": 0.6167, "pos_in_low_band": 0.0167, "neg_in_high_band": 0.0818, "band_changed": 0.0294}
+   },
+   "max_auroc_drop": 0.0023,
+   "max_auroc_drop_head": "afib_flutter",
+   "max_mean_shift_points": 0.44,
+   "max_mean_shift_head": "mi_any",
+   "max_mean_abs_shift_points": 1.27,
+   "accuracy_kept": true,
+   "class": "A"
+  }
+ ]
+}

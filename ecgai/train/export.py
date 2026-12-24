@@ -2,7 +2,7 @@
 
 Usage:
     .venv/bin/python -m ecgai.train.export --checkpoint runs/image_baseline_cpu/best.pt \
-        --out runs/image_baseline_cpu/export --n-boot 1000 [--name NAME]
+        --out runs/image_baseline_cpu/export --n-boot 1000 [--name NAME] [--turned-ecgs 300]
 
 Export to a folder of the run first, read export_report.json, and only then copy model.onnx and
 model_meta.json TOGETHER into web/model. The two files belong to each other: the metadata
@@ -33,13 +33,27 @@ Steps:
   7. Input check (when the checkpoint trained that head): score rendered pages and generated
      non-ECG images of val and test, calibrate the head, set its threshold on validation
      (fit_input_check). The block is dropped when the head is clearly useless on validation.
+     The check is also scored on pictures it must not let pass: ECG pages turned by 90, 180 and
+     270 degrees and pictures with two ECGs (up to MAX_TURNED_ECGS ECGs per split, clean page
+     and photo). The threshold stays above 99% of the turned validation pages when it can, and
+     the report lists the reject rate per kind of picture (input_check_report.by_kind).
   8. Probes (ecgai.train.probes) on the clean renderings: metrics per dataset, the source probe,
-     the OMI probe (also on the photo rendering) and the gap between a train sample and
-     validation. Skipped when --limit is set.
+     the OMI probe (validation and test, also on the photo rendering) and the gap between a
+     train sample and validation. Skipped when --limit is set.
   9. Build and check the metadata in memory, then move model.onnx and model_meta.json into
      place together, and write export_report.json (the numbers behind the metadata, sha256 of the
      ONNX file and of the checkpoint, warnings). The raw logits are saved next to the checkpoint
      as export_logits.npz, so calibration questions can be answered later without predicting again.
+
+Report only (export_report.json and the printed log, never model_meta.json):
+  * input_check_report.by_kind: reject rate of the input check per kind of non-ECG picture, for
+    turned pages and for pictures with two ECGs, on validation and on test.
+  * omi_by_acute_mi: the OMI head among ECGs with an acute MI diagnosis and against ECGs
+    without one, and what each OMI band holds (omi_by_acute_mi).
+  * af_outside_definition: how often the new AF heads put ECGs that are already in atrial
+    fibrillation or flutter, and paced ECGs, in their high band (high_band_share).
+  * low_cut_intervals: exact binomial intervals for the sensitivity at the low cut and for the
+    share of positives in the low band of the clinical targets (low_cut_intervals).
 
 Calibration and thresholds describe rendered images of the validation split, which has the
 natural label prevalence of its datasets. Test metrics are likewise measured on rendered images,
@@ -58,22 +72,29 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping, Sequence
 
+import cv2
 import numpy as np
 import onnx
 import onnxruntime as ort
 import torch
+from scipy.stats import beta
 from torch import nn
+from torch.utils.data import Dataset
 
 from ecgai.data.cards import CARDS
 from ecgai.meta import INPUT_NAME, OUTPUT_NAME, ModelMeta, TaskMeta
-from ecgai.preprocess import PreprocessSpec
+from ecgai.preprocess import ROTATIONS, PreprocessSpec, model_input, to_gray
+from ecgai.render import PROFILES, render_non_ecg, render_page, render_training_image, sample_params
+from ecgai.render.augment import Rand
+from ecgai.render.negatives import NON_ECG_KINDS, NON_ECG_WEIGHTS
+from ecgai.render.renderer import apply_min_long_side, finish_image
 from ecgai.tasks import INPUT_CHECK_TASK, get_task
 from ecgai.train.calibration import MIN_PER_CLASS, apply_platt, fit_platt
 from ecgai.train.common import CombinedData, json_safe, load_data
-from ecgai.train.dataset import ECGImageDataset, limit_rows, spread_rows
+from ecgai.train.dataset import EVAL_SEED, NON_ECG_STREAM, RENDER_TRIES, RETRY_STREAM, ECGImageDataset, ecg_keys, limit_rows, make_loader, spread_rows
 from ecgai.train.evaluate import PROFILE_LABELS, SUMMARY_TEXT, format_metrics_table, input_check_metrics, load_image_checkpoint, patient_groups, predict_rows, task_metrics
-from ecgai.train.metrics import MIN_BAND_PER_CLASS, labeled_pairs, operating_thresholds, summary_score, thresholds_on_split
-from ecgai.train.probes import TRAIN_SAMPLE_ROWS, omi_probe, run_probes, summary_lines, train_sample_rows
+from ecgai.train.metrics import BANDS, MIN_BAND_PER_CLASS, band_counts, binary_metrics, bootstrap_auroc_ci, labeled_pairs, operating_thresholds, summary_score, thresholds_on_split
+from ecgai.train.probes import OMI_REFERENCE_DATASET, OMI_TASK, TRAIN_SAMPLE_ROWS, omi_probe, run_probes, summary_lines, train_sample_rows
 
 OPSET = 17
 MAX_ONNX_DIFF = 1e-3  # largest accepted absolute logit difference between ONNX Runtime and PyTorch
@@ -85,6 +106,33 @@ REPORT_PROFILES: tuple[str, ...] = ("eval_varied",)
 PROBE_PROFILE = "clean"
 INPUT_CHECK_PASS_RATE = 0.99  # share of validation ECG pages the input check threshold must let pass
 MAX_NON_ECG = 1000  # non-ECG images per split and profile used for the input check
+
+# Pictures the input check must not let pass although they show ECG traces: a page turned by a
+# quarter or half turn (clockwise, as the Rotate button of the page turns it) and two ECGs in one
+# picture. PICTURE_KINDS names every kind of picture InputCheckPictures can draw.
+TURNS: tuple[int, ...] = tuple(d for d in ROTATIONS if d != 0)
+TWO_ECG_LAYOUTS: tuple[str, ...] = ("stacked", "side_by_side")
+UPRIGHT_KIND = "upright"
+NON_ECG_KIND = "non_ecg"
+TURNED_KINDS: tuple[str, ...] = tuple(f"turned_{d}" for d in TURNS)
+TWO_ECG_KINDS: tuple[str, ...] = tuple(f"two_ecg_{layout}" for layout in TWO_ECG_LAYOUTS)
+PICTURE_KINDS: tuple[str, ...] = (UPRIGHT_KIND,) + TURNED_KINDS + TWO_ECG_KINDS + (NON_ECG_KIND,)
+# ECGs per split behind the turned pages and the two-ECG pictures of the export. Each ECG is drawn
+# as a clean page and as a photo, so every kind has twice this many pictures per split. These
+# are the only pictures the export scores beyond its usual ones: five per ECG and rendering.
+# 300 ECGs per split are 6,000 pictures, about 5 minutes on 2 CPU threads.
+MAX_TURNED_ECGS = 300
+# Extra seed word of a two-ECG picture (1 and 2 are taken by ecgai.train.dataset).
+TWO_ECG_STREAM = 3
+# Warn when the input check rejects less than this share of a kind of turned page or two-ECG
+# picture on validation.
+WARN_WRONG_REJECT = 0.95
+# The cohort and the label behind omi_by_acute_mi: the angiography cohort labels both.
+ACUTE_MI_TASK = "acute_mi"
+# The heads of af_outside_definition: the risk heads, and the rhythm labels they are not defined for.
+AF_RISK_TASKS: tuple[str, ...] = ("af_risk_1y", "af_risk_5y")
+OUTSIDE_AF_DEFINITION: tuple[str, ...] = ("afib_flutter", "paced")
+BINOMIAL_LEVEL = 0.95  # two-sided level of the exact binomial intervals
 
 # Quality bar of a head that the app shows (groups below). On the worse of the validation
 # renderings the AUROC must reach MIN_SHOWN_AUROC and, when intervals were computed, its lower
@@ -340,20 +388,33 @@ def input_check_rates(page_logits: np.ndarray, non_ecg_logits: np.ndarray, calib
     }
 
 
-def fit_input_check(val_pages: np.ndarray, val_non_ecg: np.ndarray, test_pages: np.ndarray, test_non_ecg: np.ndarray) -> tuple[dict, dict, dict]:
+def fit_input_check(
+    val_pages: np.ndarray,
+    val_non_ecg: np.ndarray,
+    test_pages: np.ndarray,
+    test_non_ecg: np.ndarray,
+    val_other_negatives: Mapping[str, np.ndarray] | None = None,
+) -> tuple[dict, dict, dict]:
     """Calibration and threshold of the input check head ("is this a full 12-lead ECG page?").
 
     Arguments are that head's logits: [n] for ECG pages and [m] for non-ECG images of the
     validation split, and the same for the test split (all profiles pooled).
+    val_other_negatives: optional {name: logits [k]} of further validation pictures that must
+        not pass, for example ECG pages turned by 90, 180 and 270 degrees. They only move the
+        threshold (below). They enter neither the calibration nor the rates, so the block keeps
+        its meaning: ECG pages against generated non-ECG images.
     Returns (calibration {"a", "b"}, the ModelMeta.input_check block, the validation rates
     {"ecg_pass_rate", "non_ecg_reject_rate", "n_ecg", "n_non_ecg"}).
 
     The probability is Platt-scaled on the validation images; the mix of the two classes is our
     choice, so it is a score for the gate and not a real-world probability. The threshold lets at
-    least INPUT_CHECK_PASS_RATE (99%) of the validation pages pass. When the classes are apart,
-    it sits in the middle between that cut and the value 99% of the validation non-ECG images
-    stay below, which leaves room for real pages that look a little different from rendered
-    ones. The rates in the block are measured on the test images (validation when test is empty).
+    least INPUT_CHECK_PASS_RATE (99%) of the validation pages pass. Every group of validation
+    negatives (the non-ECG images and each entry of val_other_negatives) has a value that 99% of
+    its pictures stay below. When the highest of these values is below the cut of the pages, the
+    threshold sits in the middle between the two, which leaves room for real pages that look a
+    little different from rendered ones and still rejects 99% of every group. Otherwise it is
+    the cut of the pages. The rates in the block are measured on the test images (validation
+    when test is empty).
     """
     if len(val_pages) == 0 or len(val_non_ecg) == 0:
         raise ValueError("the input check needs validation ECG pages and non-ECG images")
@@ -364,12 +425,13 @@ def fit_input_check(val_pages: np.ndarray, val_non_ecg: np.ndarray, test_pages: 
     def prob(logits: np.ndarray) -> np.ndarray:
         return np.asarray(apply_platt(np.asarray(logits, dtype=np.float64), calibration), dtype=np.float64)
 
-    pages, non_ecg = np.sort(prob(val_pages)), prob(val_non_ecg)
+    pages = np.sort(prob(val_pages))
     may_fail = int(math.floor((1.0 - INPUT_CHECK_PASS_RATE) * len(pages) + 1e-9))
     below = float(pages[may_fail - 1]) if may_fail > 0 else 0.0
     page_cut = (below + float(pages[may_fail])) / 2.0
-    non_ecg_cut = float(np.quantile(non_ecg, INPUT_CHECK_PASS_RATE))
-    threshold = (page_cut + non_ecg_cut) / 2.0 if non_ecg_cut < page_cut else page_cut
+    negatives = [val_non_ecg] + [group for group in (val_other_negatives or {}).values() if len(group)]
+    negative_cut = max(float(np.quantile(prob(group), INPUT_CHECK_PASS_RATE)) for group in negatives)
+    threshold = (page_cut + negative_cut) / 2.0 if negative_cut < page_cut else page_cut
     threshold = float(min(max(threshold, 1e-6), 1.0 - 1e-6))
 
     held_out = len(test_pages) > 0 and len(test_non_ecg) > 0
@@ -400,6 +462,456 @@ def input_check_verdict(val_aurocs: Sequence[float | None], val_reject_rate: flo
     return True, None
 
 
+# ---- pictures that must not pass the input check ---------------------------------------------
+
+
+def non_ecg_kind(rng: np.random.Generator) -> str:
+    """The kind of non-ECG image a generator in this state makes ecgai.render.render_non_ecg draw.
+
+    One of ecgai.render.NON_ECG_KINDS. It repeats the first two steps of render_non_ecg (four
+    seeds, then the weighted pick with the first of them), which that function runs whether or
+    not a kind is named. tests/test_refit_and_report.py compares it with the picture that comes
+    out, so a change over there cannot go unnoticed. The generator is advanced: pass a fresh
+    one in the state the picture was drawn from.
+    """
+    seeds = rng.integers(0, 2**63 - 1, size=4)
+    return Rand(np.random.default_rng(int(seeds[0]))).pick(NON_ECG_KINDS, NON_ECG_WEIGHTS)
+
+
+def two_ecg_picture(sig_a: np.ndarray, sig_b: np.ndarray, rng: np.random.Generator, profile: str, layout: str, min_long_side: int | None = None) -> np.ndarray:
+    """Two different ECG pages in one picture: RGB uint8 [H, W, 3], the size varies.
+
+    sig_a, sig_b: float32 [12, 2500] millivolts, two recordings. layout: "stacked" (the page of
+    sig_a above the page of sig_b) or "side_by_side" (the page of sig_a left of the other).
+    Each page is drawn like a page of the profile with a style of its own, by the calls of
+    ecgai.render.render_training_image (sample_params, apply_min_long_side, render_page). The
+    second page is resized to the width (stacked) or the height (side by side) of the first, a
+    white gap of 0 to 3% of the first page may lie between them, and the photo effects of the
+    first page's style are then applied to the whole picture (finish_image). So a photo shows
+    one sheet or one screen with two ECGs, as in a serial comparison view.
+    Deterministic for a given rng state.
+    """
+    if layout not in TWO_ECG_LAYOUTS:
+        raise ValueError(f"unknown layout {layout!r}, expected one of {TWO_ECG_LAYOUTS}")
+    if profile not in PROFILES:
+        raise ValueError(f"unknown render profile {profile!r}, expected one of {PROFILES}")
+    seeds = rng.integers(0, 2**63 - 1, size=6)
+    styles, pages = [], []
+    for k, sig in enumerate((sig_a, sig_b)):
+        params = sample_params(np.random.default_rng(int(seeds[k])), profile)
+        if min_long_side:
+            apply_min_long_side(params, int(min_long_side))
+        styles.append(params)
+        pages.append(render_page(sig, params, np.random.default_rng(int(seeds[2 + k]))))
+    first, second = pages
+    gap_share = float(np.random.default_rng(int(seeds[4])).uniform(0.0, 0.03))
+    if layout == "stacked":
+        width = first.shape[1]
+        height = max(1, int(round(second.shape[0] * width / second.shape[1])))
+        second = cv2.resize(second, (width, height), interpolation=cv2.INTER_AREA if width < second.shape[1] else cv2.INTER_LINEAR)
+        gap = np.full((int(gap_share * first.shape[0]), width, 3), 255, dtype=np.uint8)
+        picture = np.concatenate([first, gap, second], axis=0)
+    else:
+        height = first.shape[0]
+        width = max(1, int(round(second.shape[1] * height / second.shape[0])))
+        second = cv2.resize(second, (width, height), interpolation=cv2.INTER_AREA if height < second.shape[0] else cv2.INTER_LINEAR)
+        gap = np.full((height, int(gap_share * first.shape[1]), 3), 255, dtype=np.uint8)
+        picture = np.concatenate([first, gap, second], axis=1)
+    return finish_image(np.ascontiguousarray(picture), styles[0], np.random.default_rng(int(seeds[5])), min_long_side)
+
+
+class InputCheckPictures(Dataset):
+    """Pictures that test or teach the input check, several per ECG, as model inputs.
+
+    data:     the combined signal stores.
+    rows:     int row positions into data, one per item.
+    spec:     the preprocess contract.
+    profile:  render profile of every item, or one profile per item (ecgai.render.PROFILES).
+    kinds:    the pictures of an item, in this order. Each is one of PICTURE_KINDS:
+                "upright"                 the ECG page as drawn (the only kind that should pass)
+                "turned_90", "turned_180", "turned_270"
+                                          the same page turned clockwise by that many degrees, the
+                                          way ecgai.preprocess turns a picture for the Rotate button
+                "two_ecg_stacked", "two_ecg_side_by_side"
+                                          two_ecg_picture of this ECG and its partner
+                "non_ecg"                 ecgai.render.render_non_ecg with the recording of this
+                                          ECG. The kind may be repeated; every repeat is another picture.
+    seed:     base seed. With EVAL_SEED (the default) the page is the fixed evaluation page of
+              the ECG, the picture ECGImageDataset draws with epoch None.
+    partners: row positions [len(rows)] of the second ECG of the two-ECG pictures. Default: the
+              next row of rows (the first for the last), so the two pages differ whenever rows
+              holds more than one ECG.
+
+    Every picture goes through ecgai.preprocess.model_input (gray, letterbox, normalize), the
+    function the server uses, so the model sees what it sees in the app.
+
+    Randomness: one generator per picture, a pure function of the seed and the ecg_uid.
+        page                   default_rng([seed, key])
+        two-ECG picture        default_rng([seed, key, TWO_ECG_STREAM, index of the layout])
+        i-th non-ECG picture   default_rng([seed, key, NON_ECG_STREAM, i])
+    A render that raises is repeated with [..., RETRY_STREAM, attempt] appended, up to
+    RENDER_TRIES attempts, as in ECGImageDataset.
+
+    Item: (images float32 [len(kinds), 1, H, W], row position int).
+    """
+
+    def __init__(
+        self,
+        data: CombinedData,
+        rows: np.ndarray,
+        spec: PreprocessSpec,
+        profile: str | Sequence[str],
+        kinds: Sequence[str],
+        seed: int = EVAL_SEED,
+        partners: np.ndarray | None = None,
+    ) -> None:
+        self.data = data
+        self.rows = np.asarray(rows, dtype=np.int64).reshape(-1)
+        if len(self.rows) and (self.rows.min() < 0 or self.rows.max() >= len(data)):
+            raise ValueError("rows hold positions outside the data")
+        self.spec = spec
+        self.profiles = [str(profile)] * len(self.rows) if isinstance(profile, str) else [str(p) for p in profile]
+        unknown = sorted(set(self.profiles) - set(PROFILES))
+        if unknown or len(self.profiles) != len(self.rows):
+            raise ValueError(f"profile must be one of {PROFILES}, or one of them per row; got {unknown or len(self.profiles)}")
+        self.kinds = tuple(str(k) for k in kinds)
+        unknown = sorted(set(self.kinds) - set(PICTURE_KINDS))
+        if unknown or not self.kinds:
+            raise ValueError(f"kinds must be taken from {PICTURE_KINDS}, got {unknown or 'none'}")
+        if int(seed) < 0:
+            raise ValueError("seed must not be negative")
+        self.seed = int(seed)
+        self.partners = np.roll(self.rows, -1) if partners is None else np.asarray(partners, dtype=np.int64).reshape(-1)
+        if self.partners.shape != self.rows.shape:
+            raise ValueError(f"partners has {self.partners.shape[0]} entries, expected one per row ({len(self.rows)})")
+        self._keys = ecg_keys(data.index["ecg_uid"].to_numpy()[self.rows]) if len(self.rows) else np.zeros(0, dtype=np.int64)
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    @property
+    def min_long_side(self) -> int:
+        """Smallest long side of every rendered picture: the longer side of the model input."""
+        return max(int(self.spec.height), int(self.spec.width))
+
+    def _rng(self, j: int, attempt: int, *stream: int) -> np.random.Generator:
+        words = [self.seed, int(self._keys[j]), *stream]
+        return np.random.default_rng(words if attempt == 0 else [*words, RETRY_STREAM, int(attempt)])
+
+    def pictures(self, j: int, attempt: int = 0) -> list[tuple[np.ndarray, int]]:
+        """The pictures of item j before preprocessing: (uint8 picture, gray or RGB, degrees to turn it), one per kind."""
+        sig = self.data.signal_mv(int(self.rows[j]))
+        profile, size = self.profiles[j], self.min_long_side
+        page: np.ndarray | None = None
+        out: list[tuple[np.ndarray, int]] = []
+        n_non_ecg = 0
+        for kind in self.kinds:
+            if kind == UPRIGHT_KIND or kind in TURNED_KINDS:
+                if page is None:
+                    page = to_gray(render_training_image(sig, self._rng(j, attempt), profile, min_long_side=size))
+                out.append((page, 0 if kind == UPRIGHT_KIND else TURNS[TURNED_KINDS.index(kind)]))
+            elif kind in TWO_ECG_KINDS:
+                layout = TWO_ECG_KINDS.index(kind)
+                other = self.data.signal_mv(int(self.partners[j]))
+                out.append((two_ecg_picture(sig, other, self._rng(j, attempt, TWO_ECG_STREAM, layout), profile, TWO_ECG_LAYOUTS[layout], min_long_side=size), 0))
+            else:
+                out.append((render_non_ecg(self._rng(j, attempt, NON_ECG_STREAM, n_non_ecg), profile, min_long_side=size, sig_mv=sig), 0))
+                n_non_ecg += 1
+        return out
+
+    def __getitem__(self, j: int) -> tuple[torch.Tensor, int]:
+        error: Exception | None = None
+        for attempt in range(RENDER_TRIES):
+            try:
+                images = [model_input(picture, self.spec, rotate=degrees).tensor[0] for picture, degrees in self.pictures(j, attempt)]
+                return torch.from_numpy(np.stack(images)), int(self.rows[j])
+            except Exception as caught:  # noqa: BLE001 - one bad picture must not end a long run
+                error = caught
+                warnings.warn(
+                    f"drawing the input check pictures of ECG {self.data.index['ecg_uid'].iloc[int(self.rows[j])]} (profile {self.profiles[j]}) "
+                    f"failed on attempt {attempt + 1} of {RENDER_TRIES}: {caught!r}",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+        raise RuntimeError(f"drawing failed {RENDER_TRIES} times for ECG {self.data.index['ecg_uid'].iloc[int(self.rows[j])]} (row {int(self.rows[j])}, profile {self.profiles[j]}); last error: {error!r}") from error
+
+
+@torch.inference_mode()
+def predict_pictures(model: nn.Module, dataset: InputCheckPictures, *, batch_size: int = 64, num_workers: int = 0, features: bool = False) -> np.ndarray:
+    """The model output for every picture of an InputCheckPictures: float32 [items, kinds, T].
+
+    features=True returns the pooled backbone features instead, [items, kinds, feature_dim]
+    (model.features, the input of the linear head; scripts/refit_input_check.py fits on them).
+    batch_size counts pictures. The model is put in eval mode and run on its own device.
+    """
+    model.eval()
+    device = next(model.parameters()).device
+    n_kinds = len(dataset.kinds)
+    loader = make_loader(dataset, max(1, int(batch_size) // n_kinds), num_workers)
+    out = []
+    for x, _ in loader:
+        x = x.reshape(-1, *x.shape[2:]).to(device)
+        y = model.features(x) if features else model(x)
+        out.append(y.float().cpu().numpy().reshape(-1, n_kinds, y.shape[-1]))
+    if not out:
+        width = int(model.feature_dim) if features else len(dataset.data.task_keys)
+        return np.zeros((0, n_kinds, width), dtype=np.float32)
+    return np.concatenate(out, axis=0)
+
+
+def wrong_picture_logits(
+    model: nn.Module, data: CombinedData, rows: np.ndarray, spec: PreprocessSpec, profile: str, column: int, *, batch_size: int = 64, num_workers: int = 0
+) -> dict[str, np.ndarray]:
+    """One head's logits on the turned pages and the two-ECG pictures of the given rows.
+
+    Returns {kind: float32 [len(rows)]} for the kinds of TURNED_KINDS and TWO_ECG_KINDS, drawn
+    with evaluation randomness in the given profile. The turned pages are the fixed evaluation
+    pages of these ECGs, turned.
+    """
+    kinds = TURNED_KINDS + TWO_ECG_KINDS
+    logits = predict_pictures(model, InputCheckPictures(data, rows, spec, profile, kinds), batch_size=batch_size, num_workers=num_workers)
+    return {kind: logits[:, k, column] for k, kind in enumerate(kinds)}
+
+
+@torch.inference_mode()
+def predict_non_ecg(model: nn.Module, data: CombinedData, rows: np.ndarray, spec: PreprocessSpec, profile: str, *, batch_size: int = 64, num_workers: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Logits and kinds of the fixed non-ECG evaluation images of the given rows.
+
+    The same images as ecgai.train.evaluate.predict_rows(..., non_ecg=True): one per row, drawn
+    with evaluation randomness in the given profile.
+    Returns (logits float32 [len(rows), T], kinds str [len(rows)], each one of
+    ecgai.render.NON_ECG_KINDS). The kind is read from the generator that drew the image
+    (non_ecg_kind), also when a failed render was repeated with another generator.
+    """
+    model.eval()
+    device = next(model.parameters()).device
+    dataset = ECGImageDataset(data, rows, spec, profile=profile, seed=EVAL_SEED, epoch=None, non_ecg=np.ones(len(rows), dtype=bool))
+    out, attempts = [], []
+    for x, _, _, _, retries in make_loader(dataset, batch_size, num_workers):
+        out.append(model(x.to(device)).float().cpu().numpy())
+        attempts.append(np.asarray(retries, dtype=np.int64))
+    if not out:
+        return np.zeros((0, data.labels.shape[1]), dtype=np.float32), np.zeros(0, dtype=str)
+    kinds = [non_ecg_kind(dataset.non_ecg_rng(j, int(attempt))) for j, attempt in enumerate(np.concatenate(attempts))]
+    return np.concatenate(out, axis=0), np.asarray(kinds, dtype=str)
+
+
+def reject_rate(logits: np.ndarray, calibration: Mapping, threshold: float) -> dict:
+    """How many pictures the input check rejects: {"n", "n_rejected", "reject_rate"}.
+
+    logits: the input check head's logits [n]. A picture is rejected when its calibrated
+    probability is below the threshold. reject_rate is None without pictures.
+    """
+    prob = np.asarray(apply_platt(np.asarray(logits, dtype=np.float64).reshape(-1), calibration), dtype=np.float64)
+    n, n_rejected = int(prob.size), int(np.sum(prob < threshold))
+    return {"n": n, "n_rejected": n_rejected, "reject_rate": n_rejected / n if n else None}
+
+
+def input_check_by_kind(
+    non_ecg_logits: Mapping[str, np.ndarray],
+    non_ecg_kinds: Mapping[str, np.ndarray],
+    wrong_logits: Mapping[str, Mapping[str, np.ndarray]],
+    calibration: Mapping,
+    threshold: float,
+) -> dict:
+    """Reject rates of the input check per kind of picture that must not pass (one split).
+
+    non_ecg_logits: {rendering: logits [m]} of the generated non-ECG images (the images behind
+        the non_ecg_reject_rate of the input check block); non_ecg_kinds: {rendering: kinds
+        str [m]}, each one of ecgai.render.NON_ECG_KINDS.
+    wrong_logits: {rendering: {kind: logits [k]}} of the turned pages and two-ECG pictures
+        (wrong_picture_logits).
+    Returns {
+        "non_ecg": {kind: {"n", "n_rejected", "reject_rate"}} for every kind of NON_ECG_KINDS,
+            all renderings pooled (reject_rate None for a kind without images),
+        "non_ecg_all": the same three numbers over all non-ECG images,
+        "turned": {"turned_90": {"n", "n_rejected", "reject_rate", "by_rendering": {rendering:
+            {"n", "n_rejected", "reject_rate"}}}, "turned_180": ..., "turned_270": ...},
+        "two_ecg": {"two_ecg_stacked": the same shape, "two_ecg_side_by_side": ...},
+    }
+    """
+    logits = np.concatenate([np.asarray(non_ecg_logits[r], dtype=np.float64).reshape(-1) for r in non_ecg_logits]) if non_ecg_logits else np.zeros(0)
+    kinds = np.concatenate([np.asarray(non_ecg_kinds[r], dtype=str).reshape(-1) for r in non_ecg_logits]) if non_ecg_logits else np.zeros(0, dtype=str)
+    if logits.shape != kinds.shape:
+        raise ValueError(f"{logits.shape[0]} non-ECG logits but {kinds.shape[0]} kinds")
+    unknown = sorted(set(kinds.tolist()) - set(NON_ECG_KINDS))
+    if unknown:
+        raise ValueError(f"unknown kinds of non-ECG image: {unknown}")
+
+    def wrong(kind: str) -> dict:
+        per_rendering = {r: np.asarray(by_kind[kind], dtype=np.float64).reshape(-1) for r, by_kind in wrong_logits.items() if kind in by_kind}
+        pooled = np.concatenate(list(per_rendering.values())) if per_rendering else np.zeros(0)
+        return {**reject_rate(pooled, calibration, threshold), "by_rendering": {r: reject_rate(x, calibration, threshold) for r, x in per_rendering.items()}}
+
+    return {
+        "non_ecg": {kind: reject_rate(logits[kinds == kind], calibration, threshold) for kind in NON_ECG_KINDS},
+        "non_ecg_all": reject_rate(logits, calibration, threshold),
+        "turned": {kind: wrong(kind) for kind in TURNED_KINDS},
+        "two_ecg": {kind: wrong(kind) for kind in TWO_ECG_KINDS},
+    }
+
+
+# ---- report only: OMI by acute MI, the new AF heads outside their definition, exact intervals --
+
+
+def binomial_interval(k: int, n: int, level: float = BINOMIAL_LEVEL) -> tuple[float | None, float | None]:
+    """Exact (Clopper-Pearson) two-sided interval for a share of k out of n: (lo, hi).
+
+    lo is 0 when k is 0 and hi is 1 when k equals n. (None, None) when n is 0.
+    Example: 3 of 489 gives (0.0013, 0.0178) at the default level of 95%.
+    """
+    k, n = int(k), int(n)
+    if n < 0 or not 0 <= k <= max(n, 0):
+        raise ValueError(f"k must lie between 0 and n, got k = {k}, n = {n}")
+    if not 0.0 < float(level) < 1.0:
+        raise ValueError("level must lie between 0 and 1")
+    if n == 0:
+        return None, None
+    tail = (1.0 - float(level)) / 2.0
+    lo = 0.0 if k == 0 else float(beta.ppf(tail, k, n - k + 1))
+    hi = 1.0 if k == n else float(beta.ppf(1.0 - tail, k + 1, n - k))
+    return lo, hi
+
+
+def share_with_interval(k: int, n: int, level: float = BINOMIAL_LEVEL) -> dict:
+    """{"k", "n", "share", "lo", "hi"}: k of n with its exact binomial interval (None values when n is 0)."""
+    lo, hi = binomial_interval(k, n, level)
+    return {"k": int(k), "n": int(n), "share": int(k) / int(n) if int(n) else None, "lo": lo, "hi": hi}
+
+
+def low_cut_intervals(thresholds: Mapping | None, level: float = BINOMIAL_LEVEL) -> dict | None:
+    """Exact intervals for what the low cut of one head does, from the counts of its thresholds object.
+
+    thresholds: ecgai.train.metrics.operating_thresholds with its "test" block. Counts are ECGs.
+    Returns None without thresholds. Otherwise {"val": entry, "test": entry or None} with entry = {
+        "sensitivity_at_low_cut":  share_with_interval(positives at or above the low cut, all positives),
+        "low_band_positive_share": share_with_interval(positives in the low band, ECGs in the low band),
+    }
+    The low cut is the lower of the two thresholds, so the positives below it are the positives
+    of the low band. The validation numbers are in-sample (the cut was chosen there); the test
+    numbers are held out.
+    """
+    if not thresholds:
+        return None
+
+    def entry(block: Mapping | None) -> dict | None:
+        if not block or not block.get("bands"):
+            return None
+        low, n_pos = block["bands"]["low"], int(block["n_pos"])
+        return {
+            "sensitivity_at_low_cut": share_with_interval(n_pos - int(low["n_pos"]), n_pos, level),
+            "low_band_positive_share": share_with_interval(int(low["n_pos"]), int(low["n"]), level),
+        }
+
+    return {"val": entry(thresholds), "test": entry(thresholds.get("test"))}
+
+
+def omi_by_acute_mi(
+    omi: np.ndarray,
+    acute_mi: np.ndarray,
+    logits: np.ndarray,
+    groups: np.ndarray | None = None,
+    band_prob: np.ndarray | None = None,
+    thresholds: Mapping | None = None,
+    n_boot: int = 200,
+    seed: int = 0,
+) -> dict | None:
+    """The OMI head among ECGs with an acute MI diagnosis and against ECGs without one (one split).
+
+    omi, acute_mi: labels [n] (1.0, 0.0, NaN) of the OMI head and of the acute MI diagnosis for
+        the same ECGs. Only ECGs that carry both labels are used (the angiography cohort).
+    logits: the OMI head's logits [n] on one rendering (any score that rises with OMI works).
+    groups: patient ids [n]; with them the intervals resample patients (bootstrap_auroc_ci).
+    band_prob, thresholds: the calibrated OMI probability [n] on ONE image per ECG and the OMI
+        thresholds object. With both, "bands" is filled.
+    Returns None when no ECG carries both labels. Otherwise {
+        "n", "n_omi", "n_acute_mi": ECGs with both labels, OMI among them, acute MI among them,
+        "n_omi_without_acute_mi": OMI ECGs without an acute MI diagnosis (0 in the Chongqing data),
+        "within_acute_mi":     OMI against the other ECGs with an acute MI diagnosis,
+        "against_no_acute_mi": OMI against the ECGs without an acute MI diagnosis,
+            each {"auroc", "auroc_lo", "auroc_hi", "n", "n_pos"} (None where undefined),
+        "bands": {"low": {"n", "n_omi", "n_acute_mi"}, "intermediate": ..., "high": ...} or None,
+    }
+    An OMI head can score well on the whole cohort by telling acute MI from no acute MI. The first
+    AUROC shows how it does where that is no help: every ECG there has an acute MI.
+    """
+    omi = np.asarray(omi, dtype=np.float64).reshape(-1)
+    acute_mi = np.asarray(acute_mi, dtype=np.float64).reshape(-1)
+    logits = np.asarray(logits, dtype=np.float64).reshape(-1)
+    if not omi.shape == acute_mi.shape == logits.shape:
+        raise ValueError("omi, acute_mi and logits must have one entry per ECG")
+    both = ~np.isnan(omi) & ~np.isnan(acute_mi)
+    if not both.any():
+        return None
+    patients = None if groups is None else np.asarray(groups).reshape(-1)
+
+    def auroc(sel: np.ndarray) -> dict:
+        m = binary_metrics(omi[sel], logits[sel])
+        lo, hi = bootstrap_auroc_ci(omi[sel], logits[sel], n_boot=n_boot, seed=seed, groups=None if patients is None else patients[sel])
+        return {"auroc": m["auroc"], "auroc_lo": lo, "auroc_hi": hi, "n": m["n"], "n_pos": m["n_pos"]}
+
+    bands = None
+    if band_prob is not None and thresholds:
+        prob = np.asarray(band_prob, dtype=np.float64).reshape(-1)
+        by_omi, by_acute = band_counts(omi[both], prob[both], thresholds), band_counts(acute_mi[both], prob[both], thresholds)
+        bands = {band: {"n": by_omi[band]["n"], "n_omi": by_omi[band]["n_pos"], "n_acute_mi": by_acute[band]["n_pos"]} for band in BANDS}
+    return {
+        "n": int(both.sum()),
+        "n_omi": int((omi[both] == 1.0).sum()),
+        "n_acute_mi": int((acute_mi[both] == 1.0).sum()),
+        "n_omi_without_acute_mi": int(((omi == 1.0) & (acute_mi == 0.0)).sum()),
+        "within_acute_mi": auroc(both & (acute_mi == 1.0)),
+        "against_no_acute_mi": auroc(both & ((omi == 1.0) | (acute_mi == 0.0))),
+        "bands": bands,
+    }
+
+
+def high_band_share(logits: np.ndarray, calibration: Mapping, thresholds: Mapping | None) -> dict:
+    """How many ECGs one head puts in its high band: {"n", "n_high", "high_share", "median_probability"}.
+
+    logits: the head's logits [n] for the ECGs in question. n_high and high_share are None when
+    the head has no thresholds; high_share and median_probability are None without ECGs.
+    """
+    prob = np.asarray(apply_platt(np.asarray(logits, dtype=np.float64).reshape(-1), calibration), dtype=np.float64)
+    n = int(prob.size)
+    n_high = band_counts(np.zeros(n), prob, thresholds)["high"]["n"] if thresholds else None
+    return {
+        "n": n,
+        "n_high": n_high,
+        "high_share": n_high / n if n and n_high is not None else None,
+        "median_probability": float(np.median(prob)) if n else None,
+    }
+
+
+def af_outside_definition(
+    labels: np.ndarray, logits: Mapping[str, np.ndarray], calibrations: Sequence[Mapping | None], thresholds: Sequence[Mapping | None], task_keys: Sequence[str], trained: Sequence[bool]
+) -> dict:
+    """The new AF heads on ECGs they are not defined for: already in AF or flutter, or paced (one split).
+
+    labels: [n, T] of the split. logits: {rendering: [n, T]}. calibrations, thresholds: per task.
+    Returns {group: {head: {rendering: high_band_share}}} with group "afib_flutter" (ECGs
+    labeled with atrial fibrillation or flutter as the current rhythm) and "paced" (ECGs labeled
+    paced), and head "af_risk_1y" and "af_risk_5y". Heads that were not trained and groups
+    whose label is not in the task list are left out.
+    The risk heads are defined for sinus rhythm ECGs only; a high band there says nothing.
+    """
+    keys = list(task_keys)
+    out: dict[str, dict] = {}
+    for group in OUTSIDE_AF_DEFINITION:
+        if group not in keys:
+            continue
+        member = np.asarray(labels)[:, keys.index(group)] == 1.0
+        heads = {}
+        for head in AF_RISK_TASKS:
+            if head not in keys or not trained[keys.index(head)] or calibrations[keys.index(head)] is None:
+                continue
+            t = keys.index(head)
+            heads[head] = {rendering: high_band_share(np.asarray(x)[member, t], calibrations[t], thresholds[t]) for rendering, x in logits.items()}
+        if heads:
+            out[group] = heads
+    return out
+
+
 def dataset_entries(data: CombinedData) -> list[dict]:
     """One model_meta "datasets" entry per dataset with train rows: its card plus n_train."""
     train = data.index.loc[data.index["split"] == "train", "dataset"]
@@ -424,6 +936,7 @@ def export_model(
     opset: int = OPSET,
     quality_bar: bool = True,
     save_logits: bool = True,
+    turned_ecgs: int = MAX_TURNED_ECGS,
 ) -> dict:
     """Run the export described in the module docstring and return the report dict.
 
@@ -434,7 +947,10 @@ def export_model(
     their validation AUROC. limit and quality_bar=False are for smoke tests only, and the
     metadata notes record them. save_logits writes export_logits.npz (export_logits_limitN.npz
     with a limit) next to the checkpoint: val_ecg_uid, test_ecg_uid, val_clean, val_photo,
-    test_clean, test_photo, test_varied, task_keys, trained_mask. Runs on the CPU in float32.
+    test_clean, test_photo, test_varied, task_keys, trained_mask. turned_ecgs is the number of
+    ECGs per split behind the turned pages and two-ECG pictures of the input check (five more
+    pictures per ECG and rendering; they are the only extra pictures the report needs).
+    Runs on the CPU in float32.
     """
     started = time.perf_counter()
     out_dir = Path(out_dir)
@@ -449,6 +965,8 @@ def export_model(
         raise ValueError("the checkpoint was trained with a different task registry")
     trained = np.asarray(ckpt["trained_mask"], dtype=bool)
     check_col = task_keys.index(INPUT_CHECK_TASK)
+    if int(turned_ecgs) < 1:
+        raise ValueError("turned_ecgs must be at least 1")
     predict = dict(batch_size=batch_size, num_workers=num_workers)
     notices: list[str] = []
     val_rows = limit_rows(data.split_indices("val"), limit)
@@ -493,18 +1011,25 @@ def export_model(
             f"test_{PROFILE_LABELS[p]}": task_metrics(test_labels, test_logits[p], task_keys, trained, n_boot=n_boot, groups=test_groups) for p in test_profiles
         }
 
-        # ---- input check head: rendered pages against generated non-ECG images
+        # ---- input check head: rendered pages against generated non-ECG images, and against
+        # pictures with ECG traces that must not pass (turned pages, two ECGs in one picture)
         input_check, input_check_report = None, None
         if trained[check_col]:
             non_ecg_rows = {"val": spread_rows(val_rows, MAX_NON_ECG), "test": spread_rows(test_rows, MAX_NON_ECG) if len(test_rows) else test_rows}
-            non_ecg = {
-                "val": {p: predict_rows(model, data, non_ecg_rows["val"], spec, p, non_ecg=True, **predict)[:, check_col] for p in EXPORT_PROFILES},
-                "test": {p: predict_rows(model, data, non_ecg_rows["test"], spec, p, non_ecg=True, **predict)[:, check_col] for p in test_profiles},
-            }
+            split_profiles = {"val": EXPORT_PROFILES, "test": test_profiles}
+            non_ecg: dict[str, dict[str, np.ndarray]] = {"val": {}, "test": {}}
+            non_ecg_kinds: dict[str, dict[str, np.ndarray]] = {"val": {}, "test": {}}
+            for split, profiles in split_profiles.items():
+                for p in profiles:
+                    non_ecg_logits, non_ecg_kinds[split][p] = predict_non_ecg(model, data, non_ecg_rows[split], spec, p, **predict)
+                    non_ecg[split][p] = non_ecg_logits[:, check_col]
+            wrong_rows = {"val": spread_rows(val_rows, int(turned_ecgs)), "test": spread_rows(test_rows, int(turned_ecgs)) if len(test_rows) else test_rows}
+            wrong = {split: {p: wrong_picture_logits(model, data, wrong_rows[split], spec, p, check_col, **predict) for p in EXPORT_PROFILES} for split in ("val", "test")}
             pages = {"val": {p: val_logits[p][:, check_col] for p in EXPORT_PROFILES}, "test": {p: test_logits[p][:, check_col] for p in test_profiles}}
             calibrations[check_col], block, val_rates = fit_input_check(
                 np.concatenate([pages["val"][p] for p in EXPORT_PROFILES]), np.concatenate([non_ecg["val"][p] for p in EXPORT_PROFILES]),
                 np.concatenate([pages["test"][p] for p in EXPORT_PROFILES]), np.concatenate([non_ecg["test"][p] for p in EXPORT_PROFILES]),
+                val_other_negatives={kind: np.concatenate([wrong["val"][p][kind] for p in EXPORT_PROFILES]) for kind in TURNED_KINDS},
             )
             thresholds[check_col] = None  # a hidden head has no risk bands
             for p in EXPORT_PROFILES:
@@ -519,6 +1044,31 @@ def export_model(
                 for split in ("val", "test") for p in pages[split]
             }
             varied = by_rendering.get(f"test_{PROFILE_LABELS[REPORT_PROFILES[0]]}", {})
+            # Per kind, on the two renderings behind the block (the non-ECG images of by_kind are
+            # exactly the images behind non_ecg_reject_rate, so the kinds add up to that rate).
+            by_kind = {
+                split: input_check_by_kind(
+                    {PROFILE_LABELS[p]: non_ecg[split][p] for p in EXPORT_PROFILES}, {PROFILE_LABELS[p]: non_ecg_kinds[split][p] for p in EXPORT_PROFILES},
+                    {PROFILE_LABELS[p]: wrong[split][p] for p in EXPORT_PROFILES}, calibrations[check_col], block["threshold"],
+                )
+                for split in ("val", "test")
+            }
+            by_kind["n_ecgs_turned_and_two_ecg"] = {split: int(len(wrong_rows[split])) for split in ("val", "test")}
+            by_kind["renderings"] = [PROFILE_LABELS[p] for p in EXPORT_PROFILES]
+            by_kind["how_to_read"] = (
+                "Share of pictures below the input check threshold, per kind, on rendered pictures only. non_ecg: the generated non-ECG "
+                "images behind non_ecg_reject_rate, by kind (ecgai.render.NON_ECG_KINDS), clean and photo rendering pooled. turned: the "
+                "evaluation page of an ECG turned clockwise by 90, 180 or 270 degrees. two_ecg: two ECG pages in one picture, one above "
+                "the other or side by side. Turned pages and two-ECG pictures come from n_ecgs_turned_and_two_ecg ECGs per split, each "
+                "as a clean page and as a simulated photo. The threshold was chosen on validation knowing the turned validation pages; "
+                "the test numbers are held out."
+            )
+            for kind, rates in {**by_kind["val"]["turned"], **by_kind["val"]["two_ecg"]}.items():
+                if rates["reject_rate"] is not None and rates["reject_rate"] < WARN_WRONG_REJECT:
+                    notices.append(
+                        f"input check: only {rates['reject_rate']:.1%} of {rates['n']} validation pictures of kind {kind} are rejected "
+                        f"(below {WARN_WRONG_REJECT:.0%}); such pictures pass and give wrong estimates"
+                    )
             input_check_report = {
                 "kept": keep,
                 "message": message,
@@ -528,6 +1078,7 @@ def export_model(
                 "val": val_rates,
                 "by_rendering": by_rendering,
                 "varied_test_pass_rate": varied.get("ecg_pass_rate"),
+                "by_kind": by_kind,
             }
             if varied.get("ecg_pass_rate") is not None and varied["ecg_pass_rate"] < 0.95:
                 notices.append(
@@ -584,9 +1135,62 @@ def export_model(
             full[val_rows], full[test_rows], full[sample_rows] = val_logits[PROBE_PROFILE], test_logits[PROBE_PROFILE], sample_logits
             probes = run_probes(data, full, calibrations, thresholds, probe_mask, n_boot=n_boot, max_train_rows=TRAIN_SAMPLE_ROWS, train_sample_seed=0)
             photo = np.full_like(full, np.nan)
-            photo[val_rows] = val_logits["eval_photo"]
+            photo[val_rows], photo[test_rows] = val_logits["eval_photo"], test_logits["eval_photo"]
             probes["probes"]["omi_photo"] = omi_probe(data, photo, calibrations, thresholds, probe_mask, "val")
+            # The same groups on the held-out test split. Reporting only: the flags of the
+            # validation probe are the ones the summary lines print.
+            probes["probes"]["omi_test"] = omi_probe(data, full, calibrations, thresholds, probe_mask, "test")
+            probes["probes"]["omi_photo_test"] = omi_probe(data, photo, calibrations, thresholds, probe_mask, "test")
             probes["rendering"] = PROFILE_LABELS[PROBE_PROFILE]
+
+        # ---- reporting only: OMI by acute MI, the new AF heads outside their definition, and
+        # exact intervals at the low cut. All from logits that are already computed.
+        by_split = {"val": (val_rows, val_labels, val_logits, val_choice, val_groups), "test": (test_rows, test_labels, test_logits, test_choice, test_groups)}
+        omi_report = None
+        if OMI_TASK in task_keys and ACUTE_MI_TASK in task_keys and trained[task_keys.index(OMI_TASK)]:
+            omi_col, acute_col = task_keys.index(OMI_TASK), task_keys.index(ACUTE_MI_TASK)
+            omi_report = {
+                "task": OMI_TASK,
+                "cohort": OMI_REFERENCE_DATASET,
+                "rendering": PROFILE_LABELS[PROBE_PROFILE],
+                "bands_basis": "one image per ECG, as the thresholds",
+                "how_to_read": (
+                    "ECGs of the angiography cohort that carry an OMI label. within_acute_mi: AUROC of OMI against the other ECGs with an "
+                    "acute MI diagnosis. against_no_acute_mi: AUROC of OMI against the ECGs without an acute MI diagnosis. A head that "
+                    "mostly tells acute MI from no acute MI scores high on the second and near 0.5 on the first. bands: per OMI band the "
+                    "number of ECGs, of OMI ECGs and of ECGs with any acute MI diagnosis. Intervals resample patients."
+                ),
+            }
+            datasets = data.index["dataset"].to_numpy().astype(str)
+            for split, (split_rows, split_labels, split_logits, split_choice, split_groups) in by_split.items():
+                in_cohort = datasets[split_rows] == OMI_REFERENCE_DATASET
+                band_logits = one_per_ecg([split_logits[p] for p in EXPORT_PROFILES], split_choice)[:, omi_col]
+                omi_report[split] = omi_by_acute_mi(
+                    np.where(in_cohort, split_labels[:, omi_col], np.nan), split_labels[:, acute_col], split_logits[PROBE_PROFILE][:, omi_col], split_groups,
+                    band_prob=apply_platt(band_logits, calibrations[omi_col]), thresholds=thresholds[omi_col], n_boot=n_boot,
+                )
+        af_report = {
+            "how_to_read": (
+                "The new AF heads are defined for sinus rhythm ECGs only. This is the share of ECGs labeled with atrial fibrillation or "
+                "flutter as the current rhythm, and of ECGs labeled paced, that they put in their high band, per rendering. "
+                "A high band on such an ECG says nothing about later AF."
+            ),
+            **{
+                split: af_outside_definition(split_labels, {PROFILE_LABELS[p]: split_logits[p] for p in EXPORT_PROFILES}, calibrations, thresholds, task_keys, trained)
+                for split, (_, split_labels, split_logits, _, _) in by_split.items()
+            },
+        }
+        if not (af_report["val"] or af_report["test"]):
+            af_report = None
+        interval_report = {
+            "method": f"exact binomial (Clopper-Pearson), two-sided {BINOMIAL_LEVEL:.0%}",
+            "basis": "one image per ECG, as the thresholds; counts are ECGs. Validation is the split the cuts were chosen on, test is held out.",
+            "tasks": {
+                key: low_cut_intervals(thresholds[t])
+                for t, key in enumerate(task_keys)
+                if trained[t] and get_task(key).group == "target" and thresholds[t]
+            },
+        }
 
         # ---- metadata, built and checked in memory
         positive_sources, labeled_sources = data.train_sources(positives_only=True), data.train_sources()
@@ -709,7 +1313,10 @@ def export_model(
             "negative_only_sources": negative_only,
             "calibration": {key: calibrations[t] for t, key in enumerate(task_keys) if trained[t]},
             "thresholds": {key: thresholds[t] for t, key in enumerate(task_keys) if trained[t]},
+            "low_cut_intervals": interval_report,
             "calibration_check": calibration_report,
+            "omi_by_acute_mi": omi_report,
+            "af_outside_definition": af_report,
             "input_check": input_check,
             "input_check_val": input_check_report["val"] if input_check_report else None,
             "input_check_report": input_check_report,
@@ -729,6 +1336,95 @@ def export_model(
     return report
 
 
+def _pct(value: float | None, digits: int = 1) -> str:
+    return "n/a" if value is None else f"{100.0 * value:.{digits}f}%"
+
+
+def _auroc_text(m: Mapping) -> str:
+    """'0.750 [0.685, 0.814] (n 190, 87 OMI)' from an entry of omi_by_acute_mi."""
+    if m["auroc"] is None:
+        return f"n/a (n {m['n']}, {m['n_pos']} OMI)"
+    interval = f" [{m['auroc_lo']:.3f}, {m['auroc_hi']:.3f}]" if m["auroc_lo"] is not None and m["auroc_hi"] is not None else ""
+    return f"{m['auroc']:.3f}{interval} (n {m['n']}, {m['n_pos']} OMI)"
+
+
+def _share_text(entry: Mapping) -> str:
+    """'84 of 87 (96.6%, 90.3% to 99.3%)' from share_with_interval."""
+    if not entry["n"]:
+        return "0 of 0"
+    return f"{entry['k']} of {entry['n']} ({_pct(entry['share'])}, {_pct(entry['lo'])} to {_pct(entry['hi'])})"
+
+
+def extra_report_lines(report: Mapping) -> list[str]:
+    """Plain text lines about the report-only blocks of an export report, for the printed log.
+
+    Covers input_check_report.by_kind, omi_by_acute_mi, the OMI probe on the test split,
+    af_outside_definition and low_cut_intervals. Blocks that are missing or None give no line.
+    """
+    lines: list[str] = []
+    gate = report.get("input_check_report")
+    by_kind = gate.get("by_kind") if gate else None
+    if by_kind:
+        for split in ("val", "test"):
+            kinds, n_ecgs = by_kind[split], by_kind["n_ecgs_turned_and_two_ecg"][split]
+            if not n_ecgs:
+                continue
+            wrong = {**kinds["turned"], **kinds["two_ecg"]}
+            lines.append(
+                f"input check, {split}, pictures with ECG traces that must not pass ({n_ecgs} ECGs, {' and '.join(by_kind['renderings'])} rendering): "
+                + ", ".join(f"{kind} {_pct(r['reject_rate'])} of {r['n']} rejected" for kind, r in wrong.items())
+            )
+            lines.append(
+                f"input check, {split}, non-ECG images rejected by kind: "
+                + ", ".join(f"{kind} {_pct(r['reject_rate'])} of {r['n']}" for kind, r in kinds["non_ecg"].items() if r["n"])
+                + f"; all {_pct(kinds['non_ecg_all']['reject_rate'])} of {kinds['non_ecg_all']['n']}"
+            )
+    omi = report.get("omi_by_acute_mi")
+    if omi:
+        for split in ("val", "test"):
+            part = omi.get(split)
+            if not part:
+                continue
+            line = (
+                f"OMI by acute MI, {split}, {omi['rendering']} pages: within acute MI AUROC {_auroc_text(part['within_acute_mi'])}; "
+                f"against no acute MI {_auroc_text(part['against_no_acute_mi'])}"
+            )
+            if part["bands"]:
+                line += "; bands (ECGs, OMI, any acute MI): " + ", ".join(f"{band} {b['n']}, {b['n_omi']}, {b['n_acute_mi']}" for band, b in part["bands"].items())
+            lines.append(line)
+    probes = (report.get("probes") or {}).get("probes") or {}
+    for name, label in (("omi_test", "clean"), ("omi_photo_test", "photo")):
+        probe = probes.get(name)
+        if not probe:
+            continue
+        parts = []
+        for group_name, group in probe["groups"].items():
+            median = "n/a" if group["median_probability"] is None else f"{group['median_probability']:.3f}"
+            share = group["band_share"]
+            bands = "" if share is None else ", bands " + " / ".join(str(int(round(share[band] * group["n"]))) for band in BANDS)
+            parts.append(f"{group_name} n={group['n']} median p {median}{bands}")
+        lines.append(f"OMI probe on the test split, {label} rendering (bands low / intermediate / high): " + "; ".join(parts) + (f". Flags: {'; '.join(probe['flags'])}" if probe["flags"] else ". No flag"))
+    outside = report.get("af_outside_definition")
+    if outside:
+        for split in ("val", "test"):
+            for group, heads in (outside.get(split) or {}).items():
+                parts = []
+                for head, renderings in heads.items():
+                    shares = [f"{r} {m['n_high']} of {m['n']} ({_pct(m['high_share'])})" for r, m in renderings.items() if m["n_high"] is not None]
+                    parts.append(f"{head} " + (", ".join(shares) if shares else "has no risk bands"))
+                lines.append(f"new AF heads on ECGs labeled {group}, {split}, share in the high band: " + "; ".join(parts))
+    intervals = report.get("low_cut_intervals")
+    for key, entry in ((intervals or {}).get("tasks") or {}).items():
+        for split in ("val", "test"):
+            if entry and entry.get(split):
+                e = entry[split]
+                lines.append(
+                    f"exact {BINOMIAL_LEVEL:.0%} intervals, {key}, {split}: sensitivity at the low cut {_share_text(e['sensitivity_at_low_cut'])}; "
+                    f"positives in the low band {_share_text(e['low_band_positive_share'])}"
+                )
+    return lines
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--checkpoint", required=True, type=Path, help="image checkpoint, for example runs/NAME/best.pt")
@@ -742,17 +1438,23 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--num-workers", type=int, default=2, help="DataLoader workers that render the images")
     ap.add_argument("--torch-threads", type=int, default=None, help="PyTorch CPU threads (default: leave as is)")
     ap.add_argument("--n-boot", type=int, default=200, help="bootstrap resamples for the AUROC intervals (use 1000 for the final export)")
+    ap.add_argument(
+        "--turned-ecgs", type=int, default=MAX_TURNED_ECGS,
+        help=f"ECGs per split behind the turned pages and two-ECG pictures of the input check (default {MAX_TURNED_ECGS}; each adds 10 pictures per split)",
+    )
     ap.add_argument("--opset", type=int, default=OPSET, help="ONNX opset (17 or newer)")
     args = ap.parse_args(argv)
     if args.opset < 17:
         ap.error("--opset must be 17 or newer")
+    if args.turned_ecgs < 1:
+        ap.error("--turned-ecgs must be at least 1")
     if args.torch_threads:
         torch.set_num_threads(args.torch_threads)
 
     report = export_model(
         args.checkpoint, args.out, args.name,
         stores=args.stores, limit=args.limit, batch_size=args.batch_size, num_workers=args.num_workers, n_boot=args.n_boot, opset=args.opset,
-        quality_bar=not args.no_quality_bar, save_logits=not args.no_logits,
+        quality_bar=not args.no_quality_bar, save_logits=not args.no_logits, turned_ecgs=args.turned_ecgs,
     )
     check = report["onnx"]
     print(f"model {report['model_name']} (epoch {report['epoch']}): {report['n_val']} val ECGs for calibration and thresholds, {report['n_test']} test ECGs")
@@ -779,6 +1481,8 @@ def main(argv: list[str] | None = None) -> None:
             print("OMI probe on the photo rendering: " + ("flags: " + "; ".join(photo["flags"]) if photo["flags"] else "no flag"))
     else:
         print(report["probes_note"])
+    for line in extra_report_lines(report):
+        print(line)
     for notice in report["notices"]:
         print(f"WARNING: {notice}")
     print(

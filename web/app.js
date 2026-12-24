@@ -12,6 +12,11 @@
  * image is blank, or the input check did not recognise a 12-lead ECG page) the rows are drawn
  * without percentages and bands, and the page says why.
  *
+ * Every prediction carries "applies" (see ecgai/meta.py). A row with applies false (a new AF
+ * estimate on an ECG that the model reads as atrial fibrillation, flutter or paced rhythm) is
+ * drawn without percentage, band and bar, with a note that says why, and is left out of the
+ * summary for screen readers.
+ *
  * Sample ECGs: when samples/samples.json is there, the page shows a row of buttons under the
  * upload box. A click downloads that picture from this site and hands it to the same code as a
  * pasted image. Without the file the row stays hidden.
@@ -30,7 +35,7 @@ import {
   formatProbability,
   isNumber,
 } from "./format.js";
-import { predictResponse, validateMeta } from "./meta.js";
+import { APPLIES_NOTE, SINUS_ONLY_TASKS, predictResponse, validateMeta } from "./meta.js";
 import { ImageInputError, preprocessBlob, specFromDict } from "./preprocess.js";
 
 // Tells startup-check.js that the scripts of the app loaded and ran.
@@ -47,6 +52,14 @@ const GROUPS = ["target", "finding"];
 const BAND_LABEL = { low: "Low", intermediate: "Intermediate", high: "High" };
 // Labels where a high probability is reassuring, so the "high" chip is not drawn as a warning.
 const BENIGN_WHEN_HIGH = new Set(["normal_ecg"]);
+// One fixed line under the name of a row: what the estimate is for. Shown with and without a result.
+const SINUS_SCOPE = "Applies to sinus rhythm ECGs of patients without known atrial fibrillation.";
+const ROW_SCOPE = {
+  omi: "Calibrated to patients sent to angiography, where about 1 in 10 ECGs is an occlusion MI. A high value mostly means that an acute MI is likely.",
+  ...Object.fromEntries(SINUS_ONLY_TASKS.map((key) => [key, SINUS_SCOPE])),
+};
+// The note of a row whose estimate does not apply to this ECG ("applies": false in the result).
+const NOT_SHOWN_NOTE = `Not shown. ${APPLIES_NOTE}`;
 const ACCESS_LABEL = {
   open: "Open access",
   restricted_dua: "Restricted (signed data use agreement)",
@@ -231,13 +244,20 @@ function rowDetails(p, extra) {
 /**
  * One prediction row. Without a value the row shows only the name: `p.probability` is null in
  * the idle state (no image yet), and `withhold` hides the values of an image that is not usable.
+ * A row whose estimate does not apply to this ECG (`p.applies` is false) takes the same path:
+ * no percentage, no band, and no bar, with NOT_SHOWN_NOTE in place of the band sentence.
  */
 function buildRow(p, withhold) {
-  const hasValue = !withhold && isNumber(p.probability);
+  const notApplicable = !withhold && p.applies === false && isNumber(p.probability);
+  const hasValue = !withhold && !notApplicable && isNumber(p.probability);
   const band = hasValue ? p.band : null;
   const li = el("li", { class: "row", "data-key": p.key, "data-band": band ?? "" });
   if (band) li.classList.add(`band-${band}`);
   if (BENIGN_WHEN_HIGH.has(p.key)) li.classList.add("benign");
+  if (notApplicable) li.dataset.applies = "false";
+  // The scope line would repeat the note of a row that is not shown.
+  const scope = !notApplicable && Object.hasOwn(ROW_SCOPE, p.key) ? ROW_SCOPE[p.key] : "";
+  if (scope) li.classList.add("has-scope");
 
   const cuts = bandCuts(p.thresholds);
   const cutValues = cuts ? [...new Set([cuts.lo.value, cuts.hi.value])] : [];
@@ -247,14 +267,14 @@ function buildRow(p, withhold) {
   const fill = el("span", { class: "bar-fill" });
   // Set through the CSSOM (not a style attribute) so a strict Content-Security-Policy allows it.
   fill.style.width = hasValue ? `${Math.max(0, Math.min(100, p.probability * 100))}%` : "0%";
-  const bar = el("span", { class: "bar", "aria-hidden": "true" }, fill);
+  const bar = el("span", { class: "bar", "aria-hidden": "true", hidden: notApplicable }, fill);
   for (const x of cutValues) {
     const tick = el("span", { class: "tick" });
     tick.style.left = `${Math.max(0, Math.min(100, x * 100))}%`;
     bar.append(tick);
   }
 
-  const note = band ? bandNote(band, p.thresholds, p.kind, extra) : "";
+  const note = notApplicable ? NOT_SHOWN_NOTE : band ? bandNote(band, p.thresholds, p.kind, extra) : "";
   const summary = el(
     "summary",
     {},
@@ -262,7 +282,9 @@ function buildRow(p, withhold) {
     el("span", { class: "row-name", text: p.name }),
     band ? el("span", { class: "chip", text: BAND_LABEL[band] ?? band }) : null,
     el("span", { class: "row-pct", text: hasValue ? formatProbability(p.probability, extra) : "" }),
-    hasValue ? null : el("span", { class: "visually-hidden", text: withhold ? "estimate not shown" : "no result yet" }),
+    // The note of a row that is not shown already says so in words.
+    hasValue || notApplicable ? null : el("span", { class: "visually-hidden", text: withhold ? "estimate not shown" : "no result yet" }),
+    scope ? el("span", { class: "row-scope", text: scope }) : null,
     bar,
     note ? el("span", { class: "row-note", text: note }) : null,
   );
@@ -315,17 +337,26 @@ function idleResponse(meta) {
   for (const p of response.predictions) {
     p.probability = null;
     p.band = null;
+    p.applies = true; // nothing was computed yet, so no rule can have fired
+    delete p.applies_note;
   }
   return response;
 }
 
+/**
+ * The summary for screen readers. Rows that do not apply to this ECG ("applies": false) are
+ * counted as not shown and are never named in a band.
+ */
 function summarize(response) {
-  const names = (band) => response.predictions.filter((p) => p.band === band).map((p) => p.name);
+  const shown = response.predictions.filter((p) => p.applies !== false);
+  const names = (band) => shown.filter((p) => p.band === band).map((p) => p.name);
   const high = names("high");
   const mid = names("intermediate");
-  let text = `Analysis complete, ${response.predictions.length} estimates.`;
+  const left = response.predictions.length - shown.length;
+  let text = `Analysis complete, ${shown.length} estimates.`;
   if (high.length) text += ` High band: ${high.join("; ")}.`;
   if (mid.length) text += ` Intermediate band: ${mid.join("; ")}.`;
+  if (left) text += ` ${left} ${left === 1 ? "estimate is" : "estimates are"} not shown, because ${left === 1 ? "it does" : "they do"} not apply to this ECG.`;
   return text;
 }
 
@@ -344,7 +375,8 @@ const INPUT_NOTES = {
   notEcg: {
     title: "This does not look like a full 12-lead ECG page.",
     text:
-      "No estimates are shown, because the model only knows complete, upright 12-lead ECG pages. If the page lies on its side, turn it with the Rotate button under your image. " +
+      "No estimates are shown, because the model only knows complete, upright 12-lead ECG pages. " +
+      "If the page lies on its side or is upside down, turn it with the Rotate button under your image. " +
       "This check was trained on generated examples and can be wrong on unusual real pages.",
   },
   forced: {
@@ -641,7 +673,24 @@ function showRotation() {
   $("rotate-state").textContent = state.rotation ? `Turned ${state.rotation} degrees clockwise.` : "";
 }
 
-async function analyze(file, runId, rotation) {
+/**
+ * Bring the result into view when its heading is outside the window. On a phone the results
+ * start below the previews, far under the button that was tapped. When the two previews fit
+ * above the heading they stay in view too, because the user should look at them first.
+ * The scroll is not animated for users who ask for reduced motion.
+ */
+function revealResults() {
+  const title = $("results-title").getBoundingClientRect();
+  if (title.top >= 0 && title.bottom <= window.innerHeight) return;
+  const previews = $("previews");
+  const top = previews.hidden ? null : previews.getBoundingClientRect().top;
+  const both = top !== null && top <= title.top && title.bottom - top <= window.innerHeight;
+  const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  (both ? previews : $("results-panel")).scrollIntoView({ block: "start", behavior });
+}
+
+/** Analyze one image. `reveal`: scroll to the result when it is drawn (a new image, not a turn of the same one). */
+async function analyze(file, runId, rotation, reveal) {
   await state.ready;
   if (runId !== state.runId) return; // a newer image replaced this one while it waited
   const panel = $("results-panel");
@@ -685,6 +734,7 @@ async function analyze(file, runId, rotation) {
     renderShown();
     const where = SERVER_MODE ? "on the server" : "in your browser";
     $("run-info").textContent = `Computed ${where} in ${formatMs(t2 - t0)} (image preparation ${formatMs(t1 - t0)}, model ${formatMs(t2 - t1)})`;
+    if (reveal) revealResults();
 
     window.__ecgLast = {
       // In server mode these describe the tensor the server built, from its debug payload.
@@ -721,14 +771,15 @@ async function analyze(file, runId, rotation) {
 
 /**
  * Start a run for the image on screen with the current rotation. The old result is cleared
- * first (resetResults) and stays cleared if this run fails.
+ * first (resetResults) and stays cleared if this run fails. With `reveal` the page scrolls to
+ * the result when it is drawn (revealResults).
  */
-function startRun() {
+function startRun(reveal = false) {
   const runId = ++state.runId;
   resetResults();
   const { file, rotation } = state;
   // Runs are serialized (one model call at a time); only the newest image is analyzed.
-  state.queue = state.queue.then(() => analyze(file, runId, rotation)).catch((err) => console.error(err));
+  state.queue = state.queue.then(() => analyze(file, runId, rotation, reveal)).catch((err) => console.error(err));
 }
 
 /**
@@ -756,7 +807,7 @@ function handleFile(file, sample = null) {
   showOriginal(file);
   showRotation();
   showSampleNote(sample);
-  startRun();
+  startRun(true);
 }
 
 /** The rotate button: turn the image on screen a quarter turn clockwise and analyze it again. */
@@ -765,7 +816,7 @@ function rotateImage() {
   clearError();
   state.rotation = (state.rotation + 90) % 360;
   showRotation();
-  startRun();
+  startRun(); // no scroll: the user is looking at the preview and may turn it again
 }
 
 /** "Show estimates anyway": the user overrides the input check for the result on screen. */

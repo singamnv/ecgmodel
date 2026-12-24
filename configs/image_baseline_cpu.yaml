@@ -13,8 +13,10 @@
 # Watch:   tail -f runs/image_baseline_cpu/train.log
 # Compare: .venv/bin/python -m ecgai.train.evaluate --checkpoint runs/image_baseline_cpu/best.pt --split val --out runs/image_baseline_cpu/metrics_val.json
 #            (validation split, three renderings; do not look at the test split to choose settings)
-# Export:  .venv/bin/python -m ecgai.train.export --checkpoint runs/image_baseline_cpu/best.pt --out runs/image_baseline_cpu/export --n-boot 1000
-#            (once, without --limit; about 45 minutes, an estimate from 22 images per second). Read runs/image_baseline_cpu/export/export_report.json and
+# Refit:   .venv/bin/python scripts/refit_input_check.py --checkpoint runs/image_baseline_cpu/best.pt --out runs/image_baseline_cpu/best_refit.pt
+#            (about 30 minutes; fits the input check head again so it turns away sideways and upside-down pages; no other head changes)
+# Export:  .venv/bin/python -m ecgai.train.export --checkpoint runs/image_baseline_cpu/best_refit.pt --out runs/image_baseline_cpu/export --n-boot 1000
+#            (once, without --limit; about 40 minutes with the machine to itself). Read runs/image_baseline_cpu/export/export_report.json and
 #            the warnings the command prints, then copy BOTH files together:
 #          cp runs/image_baseline_cpu/export/model.onnx runs/image_baseline_cpu/export/model_meta.json web/model/
 # Override any key with --set key=value (values are parsed as YAML), for example
