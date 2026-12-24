@@ -9,7 +9,7 @@ any regulator, and it must not be used to diagnose, treat, or triage patients.
 
 **Status:** the image model is training. Its test results will be added here; the model file in `web/model/` is still a placeholder that returns made-up numbers.
 
-RESULTS_PLACEHOLDER
+<!-- RESULTS_PLACEHOLDER -->
 
 ## Decision 1: what kind of model
 
