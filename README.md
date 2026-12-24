@@ -7,7 +7,7 @@ runs in the browser, so the image does not leave the device.
 **Research and education use only.** This is not a medical device, it has not been cleared by
 any regulator, and it must not be used to diagnose, treat, or triage patients.
 
-RESULTS_PLACEHOLDER
+**Status:** the image model is training. Its test results will be added here; the model file in `web/model/` is still a placeholder that returns made-up numbers.
 
 ## Decision 1: what kind of model
 
@@ -44,20 +44,32 @@ What was built:
 | Target | Dataset | Access | Label | Status |
 | --- | --- | --- | --- | --- |
 | Occlusion MI | Chongqing ACS ECG dataset (Figshare) | Open, CC0 | Culprit artery TIMI flow 0 to 1 on angiography | Trained |
-| Future AF, 1 and 5 years | MIMIC-IV-ECG v1.0 (PhysioNet) | Open, ODbL | AF or flutter on a later ECG (machine statements) | Trained |
+| New AF within 1 and 5 years | MIMIC-IV-ECG v1.0 (PhysioNet) | Open, ODbL | AF or flutter on a later ECG (machine statements) | Trained |
 | ECG findings (MI, ischemia, LVH, AF, BBB, paced, normal, low voltage) | PTB-XL v1.0.3 (PhysioNet) | Open, CC BY 4.0 | Cardiologist statements | Trained |
 | Heart failure (LVEF 45% or less), structural heart disease, LV wall thickness 1.3 cm or more | EchoNext v1.1.1 (PhysioNet) | Restricted: sign a data use agreement | Paired echocardiogram | Adapter written, not trained (needs your PhysioNet login) |
 | Hypertrophic cardiomyopathy | None public | Needs credentialed MIMIC-IV or HEEDB, or a private cohort | Diagnosis codes or CMR | Not available |
 | Cardiac amyloidosis | None public | Same as HCM | Diagnosis, PYP scan or biopsy | Not available |
 
-Points that matter clinically:
+How each label is defined (the exact rules are in the docstring of each adapter in `ecgai/data/`):
 
-- **OMI**: the Chongqing dataset is the only open source of angiographic OMI labels with raw
-  waveforms. It is one hospital, one ECG machine, and every patient was already going to the
-  cath lab. Expect lower performance in an undifferentiated chest pain population.
-- **Future AF**: "AF" is the ECG machine's statement, "no prior AF" means none on an earlier
-  ECG in that hospital, and follow-up only exists for patients who had later ECGs. This is a
-  weaker label than a registry diagnosis and it favours patients who keep returning.
+- **OMI (Chongqing, 17,958 ECGs)**. Positive: culprit artery with TIMI flow 0 to 1 before PCI, on
+  an ECG recorded within 24 hours before the angiogram. Negative: every other patient sent to
+  angiography, including NSTEMI with an open artery and chronic total occlusions. Validation
+  and test use the 24 hour window for both classes, so the reported numbers and the calibrated
+  probability describe ECGs taken within a day before angiography, where about 1 in 10 is an
+  OMI (82 positives in validation, 87 in test). An occlusion that reperfused before the
+  angiogram counts as non-OMI. To teach the model that an ordinary ECG is not an OMI, PTB-XL
+  ECGs without any infarction or ischemia statement are added as negatives, in training only.
+- **New AF (MIMIC-IV-ECG, 30,279 of 800,035 ECGs)**. Index ECG: sinus rhythm, no AF statement on
+  this or any earlier ECG of the patient, not paced, no quality warning. Positive: AF or
+  flutter on a later ECG between 30 days and the horizon (1 or 5 years). AF within 30 days is
+  left out, because that is usually paroxysmal AF that is already there. Both classes need a
+  later ECG at or beyond the horizon, so the label means "AF seen on an ECG at this hospital
+  among patients who came back". In that group 3.5% develop AF by 1 year and 12% by 5 years.
+  Validation and test hold one random index ECG per patient at this natural rate; training
+  oversamples the positives. AF is the ECG machine's statement, not an adjudicated diagnosis.
+- **ECG findings (PTB-XL, 21,799 ECGs)**. Cardiologist statements with likelihood 50 or more;
+  uncertain statements are masked instead of counted as negative.
 - **Heart failure**: EchoNext is the right dataset (about 82,500 usable ECGs with echo labels). It
   is free, but each user must sign its data use agreement, and the license is research only.
   The adapter (`ecgai/data/echonext.py`) is ready; see "Adding EchoNext" below.
@@ -99,21 +111,32 @@ docker build -t ecgai-serve . && docker run --rm -p 8000:8000 ecgai-serve
 # 2. Pretrained ImageNet weights (from the timm GitHub releases, converted to a safe format)
 .venv/bin/python scripts/fetch_pretrained.py
 
-# 3. Signal teacher, then the image model
+# 3. Signal teacher (about 45 minutes on 4 cores), then the image model. One job at a time.
 .venv/bin/python -m ecgai.train.train_signal --config configs/signal_teacher.yaml
-TRAIN_IMAGE_COMMANDS_PLACEHOLDER
+.venv/bin/python scripts/overfit_check.py    --config configs/image_baseline_cpu.yaml   # 2 minutes, must end with RESULT: PASS
+.venv/bin/python -m ecgai.train.train_image  --config configs/image_baseline_cpu.yaml   # add --resume after any stop
+
+# 4. Calibrate, test, and export; then copy both files into the web app together
+.venv/bin/python -m ecgai.train.export --checkpoint runs/image_baseline_cpu/best.pt --out runs/image_baseline_cpu/export --n-boot 1000
+cp runs/image_baseline_cpu/export/model.onnx runs/image_baseline_cpu/export/model_meta.json web/model/
 ```
 
+The export step fits the calibration and the band cuts on the validation split, measures
+everything else on the test split, and writes `export_report.json` next to the model. Read it
+before copying: a head whose validation AUROC is too low is withheld and listed by the app as
+not available. Restart `ecgai.serve` after replacing the model files.
+
 MIMIC-IV-ECG is 800,035 ECGs. The `plan` step labels all of them from the two metadata tables
-and selects 30,000 (all strata of future-AF positives and negatives, plus 2,000 ECGs in AF);
-`download` fetches only those waveforms (about 4 GB, about 1 hour).
+and selects about 30,000 (new-AF positives and negatives for training, one index ECG per
+patient for validation and test, plus 2,000 ECGs in AF); `download` fetches only those
+waveforms (about 4 GB, 30 to 60 minutes).
 
 ### Training on a GPU
 
 The numbers above come from a small model trained for a few hours on 4 CPU cores. For a
 production-quality model use `configs/image_gpu.yaml` (larger encoder, 512 x 704 input, more
 epochs) on any single GPU, and raise the MIMIC subset size with
-`python -m ecgai.data.mimic_ecg plan --n-pos 60000 --n-neg 120000`.
+`python -m ecgai.data.mimic_ecg plan --n-pos 60000 --n-neg 120000 --n-eval 20000`.
 
 ### Adding EchoNext (heart failure, structural disease, wall thickness)
 
@@ -144,15 +167,43 @@ the constants the authors published. Check the sanity numbers it prints on first
 
 ## Limits
 
-- Trained on rendered pages, not on real photographs. Photo robustness is measured only on
-  synthetic photo effects (the `eval_photo` column in the results).
-- Single-centre labels for OMI (China) and future AF (Boston). No external validation.
-- Probabilities are calibrated to the validation cohorts above, not to your population.
-- No check that the pasted image is an ECG. Any image produces numbers.
-- 10-second, 12-lead adult ECGs only. Paced rhythms, lead misplacement, and pediatric ECGs
-  are outside what the labels cover.
-- Comparable commercial tools (PMcardio OMI, Anumana) are regulated medical devices.
-  Putting this model in front of clinicians for patient care would need the same path.
+What the numbers mean:
+
+- Trained and tested on rendered pages, not on real photographs. "Photo" results use synthetic
+  photo effects on the five standard layouts; "varied" results add Cabrera and rare layouts,
+  dark pages, crops, half and double gain and 50 mm/s. Neither contains a real photograph.
+- Single-centre labels for OMI (Chongqing) and new AF (Boston). No external validation.
+- Probabilities are calibrated to the validation cohorts above, not to your population. The OMI
+  probability assumes a patient sent to angiography within a day (about 1 in 10 with OMI); the
+  AF probability assumes a patient who comes back for later ECGs.
+- The OMI test set has 87 positives, so its AUROC interval is about plus or minus 0.04. These
+  numbers cannot be compared with the published Chongqing benchmark, whose test labels are
+  hidden.
+- Risk bands are shown only for heads with at least 20 positive and 20 negative validation
+  ECGs. The band cuts are the 90% sensitivity and 90% specificity points on validation; the
+  rates on the test split are reported next to them.
+- The signal teacher predicts its own training ECGs when it guides the image model, so the
+  image model can inherit some of its overfit. Validation and test ECGs are never used for
+  training.
+
+What the picture must look like:
+
+- One 10-second, 12-lead adult ECG, the whole page visible, roughly upright (rotation up to
+  about 15 degrees, phone tilt up to about 30 degrees). Use the rotate button for sideways or
+  upside down pictures.
+- One gain for all leads. Pages with chest leads at half gain are not supported. A page at a
+  gain other than 10 mm/mV or a speed other than 25 mm/s needs its calibration pulse in view.
+- The baseline model reads the page at 320 x 448 pixels, about 1.5 pixels per mm of paper
+  (about 1.1 on pages with 12 rows). Fine detail is lost; the GPU config doubles this.
+- An input check rejects pictures that do not look like a 12-lead ECG page. It was trained on
+  synthetic non-ECG pictures only, so it can be wrong on real ones; the page lets you override
+  it.
+
+Outside what the labels cover: paced rhythms for the risk heads, lead misplacement, pediatric
+ECGs, and single-lead or wearable recordings.
+
+Comparable commercial tools (PMcardio OMI, Anumana) are regulated medical devices. Putting
+this model in front of clinicians for patient care would need the same path.
 
 ## Related work
 

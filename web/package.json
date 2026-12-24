@@ -7,6 +7,7 @@
   "scripts": {
     "vendor": "node scripts/vendor-ort.mjs",
     "fixtures": "../.venv/bin/python tests/make_fixtures.py",
+    "test:unit": "node tests/unit.mjs",
     "test:preprocess": "node tests/preprocess_parity.mjs",
     "test:e2e": "node tests/e2e.mjs"
   },

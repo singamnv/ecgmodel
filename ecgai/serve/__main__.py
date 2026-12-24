@@ -16,7 +16,7 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1", help="interface to bind (default: 127.0.0.1, local only)")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--model-dir", default="web/model", help="directory with model.onnx and model_meta.json")
-    parser.add_argument("--web-dir", default="web", help="directory with the static web app")
+    parser.add_argument("--web-dir", default="web", help="directory with the static web app (may contain the model directory, must not lie inside it)")
     parser.add_argument("--api-only", action="store_true", help="do not serve the static web app")
     parser.add_argument(
         "--cors-origin",

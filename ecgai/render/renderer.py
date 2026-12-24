@@ -19,6 +19,27 @@ sample_params never sees the signal, and render_page never derives text from it.
 footer, and interpretation text is drawn from the random generator only, so text carries no
 information about the ECG content. The one exception is deliberate and label free: the footer
 may state the true paper speed and gain, as real machines do.
+
+Gain and speed
+--------------
+One gain applies to all 12 leads (pages with chest leads at half gain are not drawn). The page
+layout is sampled without looking at the gain: row spacing and the blank bands above the first
+and below the last trace have the same distribution at 5, 10 and 20 mm/mV, so the only cues to
+the gain are the calibration pulse and the scale text. The one exception: pages with twelve rows
+are never drawn at 20 mm/mV, because their rows are too close for double gain. Tall complexes therefore run into the
+neighbouring row or the header, and they stop at the paper edge or are cut off by a crop, as on
+real pages. A page with a gain other than 10 mm/mV or a speed other than 25 mm/s always has a
+calibration pulse, and no crop removes it.
+
+Profiles (PROFILES)
+-------------------
+"clean"        one fixed canonical page, no randomness.
+"train"        everything varies; 60 percent of pages get photo effects; about 4 percent have a
+               cut into the trace area or a covered patch (never in the other profiles).
+"eval_photo"   the five standard layouts with photo effects of one moderate strength.
+"eval_varied"  the page types that training has and eval_photo leaves out, in large shares:
+               Cabrera order, rare layouts, dark monitor style pages, cropped screenshots, half
+               and double gain, 50 mm/s; photo effects of random strength in half of the pages.
 """
 from __future__ import annotations
 
@@ -36,9 +57,9 @@ from scipy import signal as sps
 from scipy.ndimage import uniform_filter1d
 
 from ecgai.core import DURATION_S, FS, LEADS, N_LEADS, N_SAMPLES
-from ecgai.render.augment import Rand, _scratch, augment_photo
+from ecgai.render.augment import Rand, _scratch, add_cover, augment_photo
 
-PROFILES: tuple[str, ...] = ("clean", "train", "eval_photo")
+PROFILES: tuple[str, ...] = ("clean", "train", "eval_photo", "eval_varied")
 
 TRACE_WIDTH_MM = 250.0  # width of the waveform area: 10 s at 25 mm/s on every supported layout
 CAL_PULSE_MV = 1.0
@@ -46,6 +67,9 @@ CAL_PULSE_S = 0.2
 CAL_PAD_MM = 5.0  # room around the calibration pulse: 0.5 gap, 1.5 lead in, 1.5 lead out, 1.5 gap
 CLIP_MIN_MV = 2.5  # pages that clip traces to their row still show at least this much either way
 MAX_PAGE_PIXELS = 2.0e6  # px_per_mm is lowered for unusually large pages to bound render time
+COLUMN_MM = TRACE_WIDTH_MM / 4.0  # one column of a 3x4 page; the deepest sideways cut into the traces
+CAL_KEEP_MM = 4.5  # paper kept beside a calibration pulse, so that tight photo framing cannot cut it
+PHOTO_SIZE_RESERVE = 1.2  # with min_long_side a page that gets photo effects is drawn this much larger
 
 _SHIFT = 4  # fractional bits for sub-pixel drawing (1/16 px)
 _ONE = 1 << _SHIFT
@@ -84,10 +108,14 @@ class RenderParams:
     row_height_mm: float = 40.0
     rhythm_height_mm: float = 40.0
     margin_mm: tuple[float, float, float, float] = (5.0, 5.0, 5.0, 5.0)  # left, top, right, bottom
-    plot_pad_mm: tuple[float, float] = (15.0, 5.0)  # gridded headroom above the first and below the last
-    # row, so tall complexes are drawn in full (the default leaves 4 mV above and 3 mV below)
+    plot_pad_mm: tuple[float, float] = (15.0, 5.0)  # plot area above the first and below the last row
+    # band (the default leaves 4 mV above and 3 mV below). May be negative: the plot area then ends
+    # inside the row band, close to the first or last baseline (a page cropped close to the traces).
     crop: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)  # fraction of the border outside the
     # trace box that is cut away on the left, top, right, bottom (screenshot style crop)
+    trace_cut_mm: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)  # cut INTO the trace area on
+    # the left, top, right, bottom, in mm from the start of the traces, the plot top, the end of the
+    # traces, the plot bottom (0 = no cut). Leads are lost. Training only.
     # ---- paper and grid
     background: RGB = (255, 255, 255)
     grid_style: str = "solid"  # "solid" | "dotted" (minor dots) | "major_only" | "none"
@@ -127,6 +155,7 @@ class RenderParams:
     # ---- photo style augmentation (applied by render_training_image, not by render_page)
     photo: bool = False
     photo_strength: float = 0.0
+    cover: bool = False  # a finger, sticky note, or window box hides a small patch (training only)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -466,7 +495,8 @@ def _scale_text(r: Rand, speed: float, gain: float, lowpass: float) -> str:
     if style == 1:
         return f"{speed:g}mm/s {gain:g}mm/mV {lp}Hz {r.i(1, 9)}.{r.i(0, 9)}.{r.i(0, 9)} 12SL {r.i(200, 260)} CID: {r.i(1, 99)}"
     if style == 2:
-        return f"Speed: {speed:g} mm/sec  Limb: {gain:g} mm/mV  Chest: {gain:g} mm/mV  F {r.pick((50, 60))}~ {hp}-{lp} Hz"
+        # One gain for all leads: a "Limb / Chest" pair would suggest split gain, which is never drawn.
+        return f"Speed: {speed:g} mm/sec  Gain: {gain:g} mm/mV  F {r.pick((50, 60))}~ {hp}-{lp} Hz"
     if style == 3:
         return f"{speed:g} mm/s, {gain:g} mm/mV, {hp}-{lp} Hz"
     if style == 4:
@@ -510,11 +540,48 @@ def _sample_text(p: RenderParams, r: Rand, header_prob: float, footer_prob: floa
 # ---------------------------------------------------------------------------------------------
 # Parameter sampling
 # ---------------------------------------------------------------------------------------------
-def _sample_layout(p: RenderParams, r: Rand, train: bool) -> None:
-    if train:
-        kind = r.pick(("3x4_1r", "3x4", "3x4_3r", "6x2", "12x1", "cabrera", "rare"), (0.45, 0.12, 0.10, 0.12, 0.08, 0.05, 0.08))
-    else:
-        kind = r.pick(("3x4_1r", "3x4", "3x4_3r", "6x2", "12x1"), (0.58, 0.12, 0.10, 0.12, 0.08))
+@dataclass(frozen=True)
+class _Mix:
+    """Shares of page types in one profile."""
+
+    wide: bool  # True: the full style range of training (tiny margins, faint grids, jagged traces, noise)
+    layouts: tuple[float, ...]  # weights of 3x4_1r, 3x4, 3x4_3r, 6x2, 12x1, cabrera, rare
+    speed: tuple[float, float]  # weights of 25 and 50 mm/s
+    gain: tuple[float, float, float]  # weights of 10, 5 and 20 mm/mV (pages with 12 rows: 10 and 5 only)
+    dark: float  # share of dark, monitor style pages
+    crop: float  # share of pages with a screenshot style crop of the border
+    header: float  # share of pages with header text
+    photo: float  # share of pages with photo effects
+    photo_strength: tuple[float, float]  # range of their strength
+    cut: float = 0.0  # share of pages with a cut into the trace area
+    cover: float = 0.0  # share of pages with a covered patch
+
+
+_MIXES: dict[str, _Mix] = {
+    "train": _Mix(True, (0.45, 0.12, 0.10, 0.12, 0.08, 0.05, 0.08), (0.88, 0.12), (0.80, 0.12, 0.08), dark=0.03, crop=0.20, header=0.65, photo=0.6, photo_strength=(0.35, 1.15), cut=0.025, cover=0.015),
+    "eval_photo": _Mix(False, (0.58, 0.12, 0.10, 0.12, 0.08, 0.0, 0.0), (0.95, 0.05), (0.90, 0.06, 0.04), dark=0.0, crop=0.0, header=0.7, photo=1.0, photo_strength=(0.7, 0.7)),
+    "eval_varied": _Mix(True, (0.16, 0.06, 0.08, 0.10, 0.10, 0.25, 0.25), (0.75, 0.25), (0.50, 0.25, 0.25), dark=0.15, crop=0.35, header=0.65, photo=0.5, photo_strength=(0.35, 1.15)),
+}
+
+# Blank paper between the first baseline and the plot top, and between the last baseline and the
+# plot bottom, in mm: (range, weight). One distribution for every gain and every profile. The
+# small values give pages that end close to the traces, like a tightly cropped screenshot.
+_BAND_TOP_MM = (((6.0, 12.0), 0.04), ((12.0, 24.0), 0.26), ((24.0, 45.0), 0.70))
+_BAND_BOTTOM_MM = (((5.0, 10.0), 0.04), ((10.0, 20.0), 0.36), ((20.0, 32.0), 0.60))
+
+
+def _pick_range(r: Rand, ranges: tuple[tuple[tuple[float, float], float], ...]) -> float:
+    lo, hi = r.pick(tuple(rng for rng, _ in ranges), tuple(wgt for _, wgt in ranges))
+    return r.u(lo, hi)
+
+
+def _sample_layout(p: RenderParams, r: Rand, mix: _Mix) -> None:
+    """Lead arrangement, row spacing, bands, margins, crop, resolution, then speed and gain.
+
+    Speed and gain are drawn last and nothing here depends on them, so the layout numbers say
+    nothing about the gain (see the module docstring).
+    """
+    kind = r.pick(("3x4_1r", "3x4", "3x4_3r", "6x2", "12x1", "cabrera", "rare"), mix.layouts)
     order, n_cols, rhythm = LEADS, 4, ()
     if kind == "3x4_1r":
         rhythm = ("II",)
@@ -548,35 +615,38 @@ def _sample_layout(p: RenderParams, r: Rand, train: bool) -> None:
     p.sequential = True if n_cols == 1 else r.p(0.82)
 
     n_rows = len(p.lead_grid)
-    p.speed_mm_per_s = r.pick((25.0, 50.0), (0.88, 0.12) if train else (0.95, 0.05))
-    # Double gain is not offered on dense pages: 12 rows at 20 mm/mV overlap into an unreadable mesh.
-    gain_w = {3: (0.80, 0.12, 0.08), 6: (0.84, 0.12, 0.04), 12: (0.85, 0.15, 0.0)}[n_rows]
-    p.gain_mm_per_mv = r.pick((10.0, 5.0, 20.0), gain_w if train else (0.90, 0.06, 0.04 if n_rows == 3 else 0.0))
-    if p.speed_mm_per_s == 25.0:
-        p.t_offset_s = r.u(0.0, 0.5) if (train and r.p(0.25)) else 0.0
-    else:
-        p.t_offset_s = r.u(0.0, 5.0) if r.p(0.6) else 0.0
-
     lo, hi = {3: (24.0, 40.0), 6: (17.0, 30.0), 12: (13.5, 22.0)}[n_rows]
     row = r.u(lo, hi)
-    if p.gain_mm_per_mv == 20.0:
-        row = min(row * r.u(1.1, 1.5), hi * 1.25)
-    elif p.gain_mm_per_mv == 5.0:
-        row = max(row * r.u(0.65, 1.0), lo * 0.75)
     p.row_height_mm = row
     p.rhythm_height_mm = row * r.u(0.8, 1.1) if n_rows == 3 else max(row, r.u(14.0, 24.0))
-    p.px_per_mm = math.exp(r.u(math.log(2.5), math.log(6.0))) if train else r.u(3.0, 5.5)
-    if train and r.p(0.2):
+    last = p.rhythm_height_mm if rhythm else row
+    p.plot_pad_mm = (_pick_range(r, _BAND_TOP_MM) - row / 2.0, _pick_range(r, _BAND_BOTTOM_MM) - last / 2.0)
+    p.px_per_mm = math.exp(r.u(math.log(2.5), math.log(6.0))) if mix.wide else r.u(3.0, 5.5)
+    if mix.wide and r.p(0.2):
         p.margin_mm = (r.u(0.5, 3.0), r.u(0.5, 3.0), r.u(0.5, 3.0), r.u(0.5, 3.0))
     else:
         p.margin_mm = (r.u(2.0, 13.0), r.u(2.0, 13.0), r.u(2.0, 13.0), r.u(2.0, 13.0))
-    if train and r.p(0.2):
+    if r.p(mix.crop):
         p.crop = tuple(r.u(0.0, 0.97) if r.p(0.55) else 0.0 for _ in range(4))
 
+    p.speed_mm_per_s = r.pick((25.0, 50.0), mix.speed)
+    # The same gain shares on every layout, with one exception: twelve rows are only 13.5 to 22 mm
+    # apart, so at 20 mm/mV no lead could be followed, and machines do not print that. Such a page
+    # draws its gain again from 10 and 5 mm/mV. "Twelve rows, so not double gain" holds for real
+    # pages too and says nothing about the ECG.
+    p.gain_mm_per_mv = r.pick((10.0, 5.0, 20.0), mix.gain)
+    if n_rows == 12 and p.gain_mm_per_mv == 20.0:
+        p.gain_mm_per_mv = r.pick((10.0, 5.0), mix.gain[:2])
+    if p.speed_mm_per_s == 25.0:
+        p.t_offset_s = r.u(0.0, 0.5) if (mix.wide and r.p(0.25)) else 0.0
+    else:
+        p.t_offset_s = r.u(0.0, 5.0) if r.p(0.6) else 0.0
 
-def _sample_paper(p: RenderParams, r: Rand, train: bool) -> None:
+
+def _sample_paper(p: RenderParams, r: Rand, mix: _Mix) -> None:
     """Background, grid, trace, and ink colors, including the rare dark (monitor style) mode."""
-    dark = train and r.p(0.03)
+    train = mix.wide
+    dark = r.p(mix.dark)
     if dark:
         base = r.i(0, 26)
         p.background = (base, min(base + r.i(0, 8), 40), min(base + r.i(0, 12), 44))
@@ -647,7 +717,8 @@ def _sample_paper(p: RenderParams, r: Rand, train: bool) -> None:
     p.frame = (not p.grid_full_page) and r.p(0.35)
 
 
-def _sample_trace_and_signal(p: RenderParams, r: Rand, train: bool) -> None:
+def _sample_trace_and_signal(p: RenderParams, r: Rand, mix: _Mix) -> None:
+    train = mix.wide
     width_mm = r.u(0.13, 0.42) if train else r.u(0.18, 0.34)
     p.trace_width_px = min(max(width_mm * p.px_per_mm, 0.75), 3.2)
     p.trace_antialiased = (not train) or r.p(0.92)
@@ -664,11 +735,22 @@ def _sample_trace_and_signal(p: RenderParams, r: Rand, train: bool) -> None:
         p.noise_mv = r.u(0.003, 0.012)
 
 
-def _sample_annotations(p: RenderParams, r: Rand, train: bool) -> None:
+def _nonstandard_scale(p: RenderParams) -> bool:
+    """True when the page needs a calibration pulse to be read: gain not 10 mm/mV or speed not 25 mm/s."""
+    return p.gain_mm_per_mv != 10.0 or p.speed_mm_per_s != 25.0
+
+
+def _sample_annotations(p: RenderParams, r: Rand, mix: _Mix) -> None:
+    train = mix.wide
     p.cal_pulse = r.pick(("start", "end", "none"), (0.62, 0.13, 0.25))
     p.label_mode = r.pick(("above", "below", "left", "none"), (0.70, 0.08, 0.14, 0.08) if train else (0.80, 0.06, 0.12, 0.02))
+    forced = r.pick(("start", "end"), (0.8, 0.2))
+    if _nonstandard_scale(p) and p.cal_pulse == "none":
+        # Without a pulse nobody can tell the voltage or time scale of such a page (real machines
+        # always print one), so the labels that depend on amplitude or duration could not be read.
+        p.cal_pulse = forced
     if p.label_mode == "left" and p.cal_pulse == "start":
-        p.cal_pulse = r.pick(("end", "none"))
+        p.cal_pulse = "end" if _nonstandard_scale(p) else r.pick(("end", "none"))
     if p.label_mode == "none" and p.layout.startswith(("rare_shuffled", "cabrera")):
         p.label_mode = "above"  # an unlabeled non-standard order would be unreadable for anyone
     p.label_font = r.pick(FONTS)
@@ -680,23 +762,46 @@ def _sample_annotations(p: RenderParams, r: Rand, train: bool) -> None:
     p.text_height_mm = r.u(1.9, 3.4)
 
 
-def _ensure_headroom(p: RenderParams) -> None:
-    """Set plot_pad_mm so the first and last rows can show tall complexes in full.
+def _protect_cal_pulse(p: RenderParams) -> None:
+    """Keep CAL_KEEP_MM of paper beside the calibration pulse, whatever the margin and crop say.
 
-    Real pages have a header and a footer zone that tall R and deep S waves run into. Without
-    this, QRS peaks of the top and bottom rows would be cut at the page edge in a large share
-    of pages, which removes voltage information. Target: 3.5 mV above the first baseline and
-    3 mV below the last one, with at most 30 mm (25 mm) of extra paper at high gain.
+    The pulse then sits at least 5 mm inside the page image, more than the 1.2 percent of the
+    page that tight photo framing may cut. The rule looks only at where the pulse is, not at the
+    gain, so it adds no cue to the gain.
     """
-    p.plot_pad_mm = (0.0, 0.0)
+    side = {"start": 0, "end": 2}.get(p.cal_pulse)
+    if side is None:
+        return
+    margin, crop = list(p.margin_mm), list(p.crop)
+    margin[side] = max(margin[side], CAL_KEEP_MM)
+    crop[side] = min(crop[side], 1.0 - CAL_KEEP_MM / margin[side])
+    p.margin_mm, p.crop = tuple(margin), tuple(crop)
+
+
+def _sample_trace_cut(p: RenderParams, r: Rand) -> None:
+    """A cut into the trace area on one side: at most one column of a 3x4 page, or one row.
+
+    Stands for a screenshot of only the visible part of a viewer window or a photo that misses
+    one edge of the page. On a page that needs its calibration pulse the cut is moved to the
+    side without the pulse (a top or bottom cut always leaves the pulses of the other rows).
+    """
+    side = r.pick((0, 1, 2, 3), (0.3, 0.2, 0.3, 0.2))  # left, top, right, bottom
+    depth = r.u(0.15, 1.0)
+    if _nonstandard_scale(p):
+        if side == 0 and p.cal_pulse == "start":
+            side = 2
+        elif side == 2 and p.cal_pulse == "end":
+            side = 0
     lay = _layout_mm(p)
-    # Space the page already offers outside the rows: header and margin above, footer and margin
-    # below, minus what a screenshot style crop removes.
-    top_have = lay.row_heights[0] / 2.0 + (1.0 - p.crop[1]) * lay.plot_y0
-    bottom_have = lay.row_heights[-1] / 2.0 + (1.0 - p.crop[3]) * (lay.page_h - lay.plot_y1)
-    top_need = min(3.5 * p.gain_mm_per_mv, lay.row_heights[0] / 2.0 + 30.0)
-    bottom_need = min(3.0 * p.gain_mm_per_mv, lay.row_heights[-1] / 2.0 + 25.0)
-    p.plot_pad_mm = (max(top_need - top_have, 0.0), max(bottom_need - bottom_have, 0.0))
+    if side in (0, 2):
+        full = COLUMN_MM
+    elif side == 1:  # up to the middle between the first and the second row
+        full = lay.baselines[0] - lay.plot_y0 + lay.row_heights[0] / 2.0
+    else:
+        full = lay.plot_y1 - lay.baselines[-1] + lay.row_heights[-1] / 2.0
+    cut = [0.0, 0.0, 0.0, 0.0]
+    cut[side] = depth * full
+    p.trace_cut_mm = tuple(cut)
 
 
 def sample_params(rng: np.random.Generator, profile: str = "train") -> RenderParams:
@@ -710,20 +815,22 @@ def sample_params(rng: np.random.Generator, profile: str = "train") -> RenderPar
     p = RenderParams(profile=profile)
     if profile == "clean":
         return p
-    train = profile == "train"
+    mix = _MIXES[profile]
     r = Rand(rng)
-    _sample_layout(p, r, train)
-    _sample_paper(p, r, train)
-    _sample_trace_and_signal(p, r, train)
-    _sample_annotations(p, r, train)
-    _sample_text(p, r, header_prob=0.65 if train else 0.7, footer_prob=0.55)
-    if train:
-        p.photo = r.p(0.6)
-        p.photo_strength = r.u(0.35, 1.15) if p.photo else 0.0
-    else:
-        p.photo, p.photo_strength = True, 0.7
+    _sample_layout(p, r, mix)
+    _sample_paper(p, r, mix)
+    _sample_trace_and_signal(p, r, mix)
+    _sample_annotations(p, r, mix)
+    _sample_text(p, r, header_prob=mix.header, footer_prob=0.55)
+    p.photo = r.p(mix.photo)
+    p.photo_strength = r.u(*mix.photo_strength) if p.photo else 0.0
+    _protect_cal_pulse(p)
+    # Training only: a lead cut off at one side, or a patch covered by a finger or a note.
+    hidden = r.pick(("none", "cut", "cover"), (1.0 - mix.cut - mix.cover, mix.cut, mix.cover))
+    if hidden == "cut":
+        _sample_trace_cut(p, r)
+    p.cover = hidden == "cover"
     # Bound the pixel count of unusually large pages (12 rows at high resolution).
-    _ensure_headroom(p)
     lay = _layout_mm(p)
     area_px = lay.page_w * lay.page_h * p.px_per_mm**2
     if area_px > MAX_PAGE_PIXELS:
@@ -747,6 +854,7 @@ class _Layout:
     plot_y1: float
     trace_x0: float
     cal_x0: float | None  # left end of the calibration pulse area, None if no pulse
+    cal_w: float  # width of that area (0 if no pulse)
     gutter: float
     header_h: float
     text_pitch: float
@@ -789,6 +897,7 @@ def _layout_mm(p: RenderParams) -> _Layout:
         plot_y1=plot_y0 + plot_h,
         trace_x0=trace_x0,
         cal_x0=cal_x0,
+        cal_w=cal_w,
         gutter=gutter,
         header_h=header_h,
         text_pitch=text_pitch,
@@ -797,15 +906,16 @@ def _layout_mm(p: RenderParams) -> _Layout:
     )
 
 
-def _lead_source(name: str) -> tuple[int, float]:
-    """Lead name to (index into LEADS, sign). A leading minus sign means the inverted lead."""
-    sign = 1.0
+def _lead_source(name: str, channels: tuple[str, ...] = LEADS) -> tuple[int, float]:
+    """Lead name to (index into channels, sign). A leading minus sign means the inverted lead."""
+    if name in channels:
+        return channels.index(name), 1.0
     if name.startswith("-"):
-        sign, name = -1.0, name[1:]
-    return LEADS.index(name), sign
+        return channels.index(name[1:]), -1.0
+    raise ValueError(f"unknown lead {name!r}, expected one of {channels}")
 
 
-def _segments(p: RenderParams, lay: _Layout) -> list[dict]:
+def _segments(p: RenderParams, lay: _Layout, channels: tuple[str, ...] = LEADS) -> list[dict]:
     """Drawn segments in pixel coordinates (before any crop). See render_page for the fields."""
     ppm = p.px_per_mm
     n_rows, n_cols = len(p.lead_grid), len(p.lead_grid[0])
@@ -816,7 +926,7 @@ def _segments(p: RenderParams, lay: _Layout) -> list[dict]:
     def add(name: str, kind: str, row: int, col: int, x0_mm: float, t0: float, span: float) -> None:
         t0 = min(t0, float(DURATION_S))
         t1 = min(t0 + span, float(DURATION_S))
-        idx, sign = _lead_source(name)
+        idx, sign = _lead_source(name, channels)
         x0 = x0_mm * ppm
         segs.append(
             {
@@ -858,29 +968,47 @@ def _mains_basis(hz: float) -> tuple[np.ndarray, np.ndarray]:
     return np.sin(t).astype(np.float32), np.cos(t).astype(np.float32)
 
 
-def present_signal(sig_mv: np.ndarray, p: RenderParams, rng: np.random.Generator) -> np.ndarray:
+# Box length of the baseline filter in units of FS / highpass_hz. Subtracting a twice box-filtered
+# copy gives the high-pass 1 - sinc(pi f n / FS)^2 (n = box length in samples), which passes
+# 1 / sqrt(2) of the amplitude where sinc^2 = 1 - 1 / sqrt(2), that is at pi f n / FS = 1.7996.
+HIGHPASS_BOX = 1.7996 / math.pi
+
+
+def highpass_box_samples(highpass_hz: float) -> int:
+    """Odd box length (samples) that puts the -3 dB point of the baseline filter at highpass_hz.
+
+    The box cannot be longer than the recording, so 0.05 Hz on a 10 s recording ends up at
+    about 0.08 Hz.
+    """
+    return min(int(round(HIGHPASS_BOX * FS / highpass_hz)) | 1, N_SAMPLES - 1)
+
+
+def present_signal(sig_mv: np.ndarray, p: RenderParams, rng: np.random.Generator, n_channels: int = N_LEADS) -> np.ndarray:
     """Apply what an ECG machine does before printing: filters and (optionally) interference.
 
     sig_mv: float [12, N_SAMPLES] millivolts at FS. Returns float32 [12, N_SAMPLES] millivolts.
     The amount of randomness consumed depends only on p, never on the signal.
+    n_channels: number of rows of sig_mv (12 for an ECG; other values only for non-ECG pages).
     """
     x = np.asarray(sig_mv, dtype=np.float32)
-    if x.shape != (N_LEADS, N_SAMPLES):
-        raise ValueError(f"expected signal shape {(N_LEADS, N_SAMPLES)}, got {x.shape}")
+    if x.shape != (n_channels, N_SAMPLES):
+        raise ValueError(f"expected signal shape {(n_channels, N_SAMPLES)}, got {x.shape}")
     if not np.isfinite(x).all():
         x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
     if p.highpass_hz > 0:
-        # Subtract a twice box-filtered baseline (close to a Gaussian low-pass with the same -3 dB
-        # point). Unlike a recursive filter this has no start-up transient on a 10 s recording.
-        sigma = 0.1325 * FS / p.highpass_hz
-        size = min(int(math.sqrt(6.0 * sigma * sigma + 1.0)) | 1, N_SAMPLES - 1)
-        base = uniform_filter1d(uniform_filter1d(x, size, axis=1, mode="nearest"), size, axis=1, mode="nearest")
+        # Baseline filter: subtract a twice box-filtered copy of the signal. The high-pass that
+        # results has its -3 dB point at highpass_hz (see HIGHPASS_BOX; measured in the tests).
+        # The record is continued by reflection at both ends. That is not free of edge effects
+        # (a slow drift is removed less well in the first and last half box length), but a record
+        # that starts or ends on a QRS complex no longer shifts the baseline next to it.
+        size = highpass_box_samples(p.highpass_hz)
+        base = uniform_filter1d(uniform_filter1d(x, size, axis=1, mode="reflect"), size, axis=1, mode="reflect")
         x = x - base
     if 0 < p.lowpass_hz < 0.45 * FS:
         x = sps.filtfilt(*_lowpass_ba(float(p.lowpass_hz)), x, axis=1).astype(np.float32)
     if p.mains_mv > 0 and p.mains_hz > 0:
-        phase = rng.random(N_LEADS) * (2.0 * math.pi)
-        amp = (p.mains_mv * (0.3 + 0.7 * rng.random(N_LEADS))).astype(np.float32)
+        phase = rng.random(n_channels) * (2.0 * math.pi)
+        amp = (p.mains_mv * (0.3 + 0.7 * rng.random(n_channels))).astype(np.float32)
         sin_t, cos_t = _mains_basis(float(p.mains_hz))  # sin(wt + phase) = sin(wt) cos(phase) + cos(wt) sin(phase)
         x = x + (amp * np.cos(phase).astype(np.float32))[:, None] * sin_t + (amp * np.sin(phase).astype(np.float32))[:, None] * cos_t
     if p.noise_mv > 0:
@@ -1011,9 +1139,14 @@ def _draw_labels(img: np.ndarray, p: RenderParams, lay: _Layout, segs: list[dict
     ppm = p.px_per_mm
     cap = p.label_height_mm * ppm
     for s in segs:
-        half_row = lay.row_heights[s["row"]] / 2.0
-        # Keep the label inside its own row band even on dense 12-row pages.
-        off = max(min(p.label_offset_mm, half_row - p.label_height_mm - 0.3), 1.2) * ppm
+        # Keep the label inside its own row band even on dense 12-row pages, and inside the plot
+        # area when the page ends close to the first or last baseline.
+        room = lay.row_heights[s["row"]] / 2.0
+        if p.label_mode == "above":
+            room = min(room, lay.baselines[s["row"]] - lay.plot_y0)
+        elif p.label_mode == "below":
+            room = min(room, lay.plot_y1 - lay.baselines[s["row"]])
+        off = max(min(p.label_offset_mm, room - p.label_height_mm - 0.3), 1.2) * ppm
         x, y, align = s["x0"] + 1.5 * ppm, s["baseline_y"] - off, "left"
         if p.label_mode == "below":
             y = s["baseline_y"] + off + cap
@@ -1034,16 +1167,40 @@ def _cal_polyline(x0: float, baseline: float, p: RenderParams) -> tuple[np.ndarr
     return pts, {"x0": xb, "x1": xc, "baseline_y": baseline, "top_y": top}
 
 
-def _apply_crop(img: np.ndarray, geometry: dict, crop: tuple[float, float, float, float]) -> np.ndarray:
-    """Cut away part of the border outside the trace box and shift the geometry accordingly."""
+def _trace_box_mm(p: RenderParams, lay: _Layout) -> tuple[float, float, float, float]:
+    """The box that a border crop never enters: plot start to trace end, plus an end calibration pulse."""
+    x1 = lay.trace_x0 + TRACE_WIDTH_MM + (lay.cal_w if p.cal_pulse == "end" else 0.0)
+    return lay.plot_x0, lay.plot_y0, x1, lay.plot_y1
+
+
+def _crop_rect(p: RenderParams, lay: _Layout, width: int, height: int) -> tuple[int, int, int, int]:
+    """Pixel rectangle (x0, y0, x1, y1) of the page that is kept after params.crop and params.trace_cut_mm."""
+    ppm = p.px_per_mm
+    bx0, by0, bx1, by1 = (v * ppm for v in _trace_box_mm(p, lay))
+    x0 = int(max(min(p.crop[0], 1.0) * bx0, 0))
+    y0 = int(max(min(p.crop[1], 1.0) * by0, 0))
+    x1 = width - int(max(min(p.crop[2], 1.0) * (width - bx1), 0))
+    y1 = height - int(max(min(p.crop[3], 1.0) * (height - by1), 0))
+    left, top, right, bottom = p.trace_cut_mm
+    if left > 0:
+        x0 = int(round((lay.trace_x0 + left) * ppm))
+    if top > 0:
+        y0 = int(round((lay.plot_y0 + top) * ppm))
+    if right > 0:
+        x1 = int(round((lay.trace_x0 + TRACE_WIDTH_MM - right) * ppm))
+    if bottom > 0:
+        y1 = int(round((lay.plot_y1 - bottom) * ppm))
+    x0, y0 = min(max(x0, 0), width - 8), min(max(y0, 0), height - 8)
+    return x0, y0, min(max(x1, x0 + 8), width), min(max(y1, y0 + 8), height)
+
+
+def _apply_crop(img: np.ndarray, geometry: dict, rect: tuple[int, int, int, int]) -> np.ndarray:
+    """Keep the pixel rectangle rect = (x0, y0, x1, y1) of the page and shift the geometry accordingly."""
     h, w = img.shape[:2]
-    bx0, by0, bx1, by1 = geometry["trace_box"]
-    cx0 = int(max(min(crop[0], 1.0) * bx0, 0))
-    cy0 = int(max(min(crop[1], 1.0) * by0, 0))
-    cx1 = w - int(max(min(crop[2], 1.0) * (w - bx1), 0))
-    cy1 = h - int(max(min(crop[3], 1.0) * (h - by1), 0))
+    cx0, cy0, cx1, cy1 = rect
     if (cx0, cy0, cx1, cy1) == (0, 0, w, h):
         return img
+    bx0, by0, bx1, by1 = geometry["trace_box"]
     for s in geometry["segments"]:
         s["x0"] -= cx0
         s["x1"] -= cx0
@@ -1064,17 +1221,60 @@ def _apply_crop(img: np.ndarray, geometry: dict, crop: tuple[float, float, float
     return np.ascontiguousarray(img[cy0:cy1, cx0:cx1])
 
 
+def page_layout(params: RenderParams) -> dict:
+    """Layout numbers of the page image that render_page returns, without drawing it.
+
+    All values are in millimeters of paper; positions are measured from the top-left corner of
+    the image (after params.crop and params.trace_cut_mm).
+        width_mm, height_mm   size of the image
+        n_rows                trace rows on the page (lead rows plus rhythm strips)
+        row_pitch_mm          distance between neighbouring lead rows
+        baselines_mm          y of every row baseline
+        band_top_mm           paper from the top image edge down to the first baseline
+        band_bottom_mm        paper from the last baseline down to the bottom image edge
+        cal_pulses_mm         one (x0, x1, top_y, baseline_y) per row: rising edge, falling edge,
+                              top, and foot of each calibration pulse; empty when there is none
+    A value can lie outside the image (negative band, pulse beyond an edge) when a cut removed
+    that part of the page.
+    """
+    p = params
+    lay = _layout_mm(p)
+    ppm = p.px_per_mm
+    width, height = int(round(lay.page_w * ppm)), int(round(lay.page_h * ppm))
+    x0, y0, x1, y1 = (v / ppm for v in _crop_rect(p, lay, width, height))
+    pulses = []
+    if lay.cal_x0 is not None:
+        left = lay.cal_x0 + 2.0  # 0.5 mm gap and 1.5 mm lead in, see _cal_polyline
+        right = left + CAL_PULSE_S * p.speed_mm_per_s
+        pulses = [(left - x0, right - x0, b - CAL_PULSE_MV * p.gain_mm_per_mv - y0, b - y0) for b in lay.baselines]
+    return {
+        "width_mm": x1 - x0,
+        "height_mm": y1 - y0,
+        "n_rows": len(lay.baselines),
+        "row_pitch_mm": p.row_height_mm,
+        "baselines_mm": [b - y0 for b in lay.baselines],
+        "band_top_mm": lay.baselines[0] - y0,
+        "band_bottom_mm": y1 - lay.baselines[-1],
+        "cal_pulses_mm": pulses,
+    }
+
+
 def render_page(
     sig_mv: np.ndarray,
     params: RenderParams,
     rng: np.random.Generator,
     return_geometry: bool = False,
+    *,
+    channels: tuple[str, ...] = LEADS,
 ) -> np.ndarray | tuple[np.ndarray, dict]:
     """Draw one ECG page.
 
     sig_mv: float [12, 2500] millivolts at 250 Hz in ecgai.core.LEADS order.
     params: from sample_params (or built by hand).
     rng: used only for signal-level interference (mains, noise); untouched when those are off.
+    channels: names of the rows of sig_mv. Leave the default for an ECG. Other names (and another
+        number of rows) are for pages that are not a 12-lead ECG (ecgai.render.negatives); the
+        names in params.lead_grid and params.rhythm_leads must then come from this list.
 
     Returns an RGB uint8 image [H, W, 3]; with return_geometry also a dict:
         width, height            image size in px
@@ -1083,15 +1283,19 @@ def render_page(
                                    lead ("II", "-aVR", ...), lead_index (row of sig_mv), sign (+1 or -1),
                                    kind ("lead" or "rhythm"), row, col, x0, x1, baseline_y (px, floats),
                                    t0, t1 (seconds; the segment shows samples in [t0, t1))
-        cal_pulses               list of dicts x0, x1, baseline_y, top_y (px) of each 1 mV by 0.2 s pulse
+        cal_pulses               list of dicts x0, x1, baseline_y, top_y (px) of each 1 mV by 0.2 s pulse, one
+                                   per row. A pulse that does not fit on the page is drawn as far as the
+                                   page goes; its top_y is then above the image (negative).
         grid                     None, or dict x0, y0 (px position of one major line crossing),
                                    minor_px, major_px (line spacing), rect (x0, y0, x1, y1 covered area)
-        trace_box                (x0, y0, x1, y1) px box around all rows and their headroom (plot_pad_mm),
-                                   from the plot start to the trace end
+        trace_box                (x0, y0, x1, y1) px box that params.crop never enters: the plot area from
+                                   the plot start to the trace end (to the end of the calibration pulse
+                                   when the pulse is drawn after the traces)
         presented_mv             float32 [12, 2500], the signal after presentation filters (what was drawn)
     A sample at time t of a segment sits at
         x = x0 + (t - t0) * speed_mm_per_s * px_per_mm,  y = baseline_y - sign * v * gain_mm_per_mv * px_per_mm
     with y limited to the page, or with params.clip_rows to the row band or 2.5 mV, whichever is larger.
+    params.crop and params.trace_cut_mm are applied last; all positions refer to the returned image.
     """
     p = params
     ppm = p.px_per_mm
@@ -1101,8 +1305,8 @@ def render_page(
     grid = _paint_background_and_grid(img, p, lay)
     _draw_header_footer(img, p, lay)
 
-    sig = present_signal(sig_mv, p, rng)
-    segs = _segments(p, lay)
+    sig = present_signal(sig_mv, p, rng, n_channels=len(channels))
+    segs = _segments(p, lay, channels)
     n_lead_rows = len(p.lead_grid)
     plot_top, plot_bottom = lay.plot_y0 * ppm, lay.plot_y1 * ppm
     y_min, y_max = 1.0, height - 2.0  # like a printer, a trace only stops at the paper edge
@@ -1128,9 +1332,9 @@ def render_page(
     cal_pulses: list[dict] = []
     if lay.cal_x0 is not None:
         for base_mm in lay.baselines:
+            # Not limited to the page: a pulse that is taller than the paper above it leaves the
+            # image (OpenCV clips the line). Bending it along the edge would draw a false, lower top.
             pts, cal = _cal_polyline(lay.cal_x0 * ppm, base_mm * ppm, p)
-            pts[:, 1] = np.clip(pts[:, 1], y_min, y_max)
-            cal["top_y"] = float(pts[2, 1])
             strokes.append(pts)
             cal_pulses.append(cal)
     _stroke(img, strokes, p.trace_color, p.trace_width_px, p.trace_antialiased, p.background)
@@ -1142,8 +1346,8 @@ def render_page(
         for c in range(1, n_cols):
             xb = int(round(lay.trace_x0 * ppm + c * col_w))
             if p.separators == "line":
-                y0 = int(round((lay.baselines[0] - lay.row_heights[0] / 2.0) * ppm + ppm))
-                y1 = int(round((lay.baselines[n_lead_rows - 1] + lay.row_heights[n_lead_rows - 1] / 2.0) * ppm - ppm))
+                y0 = int(round(max((lay.baselines[0] - lay.row_heights[0] / 2.0) * ppm, plot_top) + ppm))
+                y1 = int(round(min((lay.baselines[n_lead_rows - 1] + lay.row_heights[n_lead_rows - 1] / 2.0) * ppm, plot_bottom) - ppm))
                 cv2.line(img, (xb, y0), (xb, y1), p.ink_color, 1, cv2.LINE_AA)
             else:
                 half = p.separator_height_mm * ppm / 2.0
@@ -1163,18 +1367,57 @@ def render_page(
         "segments": segs,
         "cal_pulses": cal_pulses,
         "grid": grid,
-        "trace_box": (lay.plot_x0 * ppm, plot_top, (lay.trace_x0 + TRACE_WIDTH_MM) * ppm, plot_bottom),
+        "trace_box": tuple(v * ppm for v in _trace_box_mm(p, lay)),
         "presented_mv": sig,
     }
-    if any(p.crop):
-        img = _apply_crop(img, geometry, p.crop)
+    if any(p.crop) or any(p.trace_cut_mm):
+        img = _apply_crop(img, geometry, _crop_rect(p, lay, width, height))
     return (img, geometry) if return_geometry else img
 
 
-def render_training_image(sig_mv: np.ndarray, rng: np.random.Generator, profile: str = "train") -> np.ndarray:
+def _raise_resolution(params: RenderParams, px_per_mm: float) -> None:
+    """Set params.px_per_mm to at least px_per_mm (in place); line widths grow with the resolution."""
+    if px_per_mm > params.px_per_mm:
+        k = px_per_mm / params.px_per_mm
+        params.px_per_mm = px_per_mm
+        params.trace_width_px = min(params.trace_width_px * k, 3.2)
+        params.grid_minor_width_px *= math.sqrt(k)
+        params.grid_major_width_px *= math.sqrt(k)
+
+
+def apply_min_long_side(params: RenderParams, min_long_side: int) -> None:
+    """Raise params.px_per_mm (in place) until the page image is at least min_long_side px long.
+
+    A page that gets photo effects is drawn PHOTO_SIZE_RESERVE times larger, because the camera
+    view (tilt, tight framing) can shorten its long side.
+    """
+    lay = page_layout(params)
+    reserve = PHOTO_SIZE_RESERVE if params.photo else 1.0
+    _raise_resolution(params, (min_long_side * reserve + 4.0) / max(lay["width_mm"], lay["height_mm"]))
+
+
+def finish_image(img: np.ndarray, params: RenderParams, rng: np.random.Generator, min_long_side: int | None = None) -> np.ndarray:
+    """The steps after the page is drawn: photo effects and the covered patch, as params say.
+
+    img: RGB uint8 [H, W, 3], owned by the caller (it may be changed in place). Shared by ECG
+    pages and non-ECG images, so both get exactly the same effects.
+    """
+    if params.photo:
+        return augment_photo(img, rng, params.photo_strength, cover=params.cover, min_long_side=min_long_side)
+    if params.cover:
+        add_cover(img, Rand(rng), photo=False)
+    return img
+
+
+def render_training_image(sig_mv: np.ndarray, rng: np.random.Generator, profile: str = "train", min_long_side: int | None = None) -> np.ndarray:
     """Sample a page style, draw the ECG, and (per the profile) apply photo style augmentation.
 
     sig_mv: float32 [12, 2500] millivolts at 250 Hz in LEADS order.
+    min_long_side: None (default) keeps the sampled resolution. With a number, the returned
+        image is at least that many px on its long side, so a model input of that size is never
+        fed an enlarged image: the page is drawn at a higher resolution where needed (not
+        resized), and the photo effects keep their output at least that large. Pass the long
+        side of the model input (for example 704 for a 704 by 512 input).
     Returns RGB uint8 [H, W, 3]; the size varies, the caller letterboxes it (ecgai.preprocess).
     Deterministic for a given rng state. The page style, the drawing noise, and the photo
     augmentation use three independent child generators, so the style and augmentation of a
@@ -1182,10 +1425,10 @@ def render_training_image(sig_mv: np.ndarray, rng: np.random.Generator, profile:
     """
     seeds = rng.integers(0, 2**63 - 1, size=3)
     params = sample_params(np.random.default_rng(int(seeds[0])), profile)
+    if min_long_side:
+        apply_min_long_side(params, int(min_long_side))
     img = render_page(sig_mv, params, np.random.default_rng(int(seeds[1])))
-    if params.photo:
-        img = augment_photo(img, np.random.default_rng(int(seeds[2])), params.photo_strength)
-    return img
+    return finish_image(img, params, np.random.default_rng(int(seeds[2])), min_long_side)
 
 
 def configure_worker(cv_threads: int = 1, tune_malloc: bool = False) -> None:

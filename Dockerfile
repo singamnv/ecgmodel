@@ -33,7 +33,9 @@ COPY ecgai/__init__.py ecgai/meta.py ecgai/preprocess.py ecgai/tasks.py ecgai/
 COPY ecgai/serve/ ecgai/serve/
 
 # The static web app, without its tests and tooling.
-COPY web/index.html web/styles.css web/favicon.svg web/app.js web/meta.js web/preprocess.js web/
+# Every file that index.html loads or that a script imports must be listed here
+# (tests/test_serve.py::test_dockerfile_copies_every_file_the_page_loads checks it).
+COPY web/index.html web/styles.css web/favicon.svg web/app.js web/format.js web/meta.js web/preprocess.js web/startup-check.js web/
 COPY web/vendor/ web/vendor/
 COPY web/model/ web/model/
 

@@ -17,14 +17,14 @@
       "name": "Occlusion MI (OMI)",
       "group": "target",
       "kind": "diagnosis",
-      "description": "Acute culprit coronary occlusion on angiography (TIMI flow 0 to 1 before PCI). Labels come from the open Chongqing ACS dataset, where every patient was referred for angiography.",
+      "description": "Acute culprit coronary occlusion on angiography (TIMI flow 0 to 1 before PCI) on an ECG recorded within 24 hours before the angiogram. Labels come from the open Chongqing ACS dataset, where every patient was referred for angiography. The probability is calibrated to that cohort, where about 1 in 10 ECGs is an OMI.",
       "trained": true,
       "calibration": {
         "a": 1.0559,
         "b": 0.1604
       },
       "metrics": {
-        "clean": {
+        "test_clean": {
           "auroc": 0.836,
           "auroc_lo": 0.809,
           "auroc_hi": 0.863,
@@ -32,7 +32,7 @@
           "n": 1761,
           "n_pos": 504
         },
-        "photo": {
+        "test_photo": {
           "auroc": 0.793,
           "auroc_lo": 0.766,
           "auroc_hi": 0.82,
@@ -43,14 +43,56 @@
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.132,
-          "sensitivity": 0.9,
-          "specificity": 0.714
+          "threshold": 0.13245,
+          "sensitivity": 0.9012,
+          "specificity": 0.7139
         },
         "spec90": {
-          "threshold": 0.357,
-          "sensitivity": 0.688,
-          "specificity": 0.9
+          "threshold": 0.35695,
+          "sensitivity": 0.6874,
+          "specificity": 0.9001
+        },
+        "n_pos": 739,
+        "n_neg": 1842,
+        "bands": {
+          "low": {
+            "n": 1388,
+            "n_pos": 73
+          },
+          "intermediate": {
+            "n": 501,
+            "n_pos": 158
+          },
+          "high": {
+            "n": 692,
+            "n_pos": 508
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.875,
+            "specificity": 0.7017
+          },
+          "spec90": {
+            "sensitivity": 0.6567,
+            "specificity": 0.8862
+          },
+          "n_pos": 504,
+          "n_neg": 1257,
+          "bands": {
+            "low": {
+              "n": 945,
+              "n_pos": 63
+            },
+            "intermediate": {
+              "n": 342,
+              "n_pos": 110
+            },
+            "high": {
+              "n": 474,
+              "n_pos": 331
+            }
+          }
         }
       },
       "train_sources": [
@@ -69,33 +111,75 @@
         "b": 0.0307
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.862,
-          "auroc_lo": 0.826,
-          "auroc_hi": 0.897,
-          "auprc": 0.359,
-          "n": 2581,
-          "n_pos": 289
+        "test_clean": {
+          "auroc": 0.804,
+          "auroc_lo": 0.773,
+          "auroc_hi": 0.835,
+          "auprc": 0.375,
+          "n": 2429,
+          "n_pos": 370
         },
-        "photo": {
-          "auroc": 0.836,
-          "auroc_lo": 0.8,
-          "auroc_hi": 0.871,
-          "auprc": 0.348,
-          "n": 2581,
-          "n_pos": 289
+        "test_photo": {
+          "auroc": 0.786,
+          "auroc_lo": 0.755,
+          "auroc_hi": 0.817,
+          "auprc": 0.35,
+          "n": 2429,
+          "n_pos": 370
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.089,
-          "sensitivity": 0.9,
-          "specificity": 0.548
+          "threshold": 0.16265,
+          "sensitivity": 0.9009,
+          "specificity": 0.6201
         },
         "spec90": {
-          "threshold": 0.538,
-          "sensitivity": 0.67,
-          "specificity": 0.9
+          "threshold": 0.42015,
+          "sensitivity": 0.8435,
+          "specificity": 0.9003
+        },
+        "n_pos": 575,
+        "n_neg": 3198,
+        "bands": {
+          "low": {
+            "n": 2040,
+            "n_pos": 57
+          },
+          "intermediate": {
+            "n": 929,
+            "n_pos": 33
+          },
+          "high": {
+            "n": 804,
+            "n_pos": 485
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.873,
+            "specificity": 0.6081
+          },
+          "spec90": {
+            "sensitivity": 0.8108,
+            "specificity": 0.8864
+          },
+          "n_pos": 370,
+          "n_neg": 2059,
+          "bands": {
+            "low": {
+              "n": 1299,
+              "n_pos": 47
+            },
+            "intermediate": {
+              "n": 596,
+              "n_pos": 23
+            },
+            "high": {
+              "n": 534,
+              "n_pos": 300
+            }
+          }
         }
       },
       "train_sources": [
@@ -110,37 +194,79 @@
       "description": "Any echo-confirmed structural heart disease: reduced LVEF, increased LV wall thickness, RV dysfunction, moderate or severe valve disease, pulmonary hypertension, or pericardial effusion.",
       "trained": true,
       "calibration": {
-        "a": 1.2904,
-        "b": 0.1693
+        "a": 1.2808,
+        "b": -0.0202
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.83,
-          "auroc_lo": 0.799,
-          "auroc_hi": 0.86,
-          "auprc": 0.388,
-          "n": 2190,
-          "n_pos": 386
+        "test_clean": {
+          "auroc": 0.809,
+          "auroc_lo": 0.778,
+          "auroc_hi": 0.839,
+          "auprc": 0.4,
+          "n": 3698,
+          "n_pos": 387
         },
-        "photo": {
-          "auroc": 0.781,
-          "auroc_lo": 0.751,
-          "auroc_hi": 0.812,
-          "auprc": 0.386,
-          "n": 2190,
-          "n_pos": 386
+        "test_photo": {
+          "auroc": 0.778,
+          "auroc_lo": 0.748,
+          "auroc_hi": 0.809,
+          "auprc": 0.295,
+          "n": 3698,
+          "n_pos": 387
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.41,
+          "threshold": 0.41235,
           "sensitivity": 0.9,
           "specificity": 0.95
         },
         "spec90": {
-          "threshold": 0.22,
-          "sensitivity": 0.96,
+          "threshold": 0.22415,
+          "sensitivity": 0.9594,
           "specificity": 0.9
+        },
+        "n_pos": 640,
+        "n_neg": 2360,
+        "bands": {
+          "low": {
+            "n": 2150,
+            "n_pos": 26
+          },
+          "intermediate": {
+            "n": 156,
+            "n_pos": 38
+          },
+          "high": {
+            "n": 694,
+            "n_pos": 576
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.8742,
+            "specificity": 0.9378
+          },
+          "spec90": {
+            "sensitivity": 0.929,
+            "specificity": 0.8857
+          },
+          "n_pos": 310,
+          "n_neg": 1190,
+          "bands": {
+            "low": {
+              "n": 1076,
+              "n_pos": 22
+            },
+            "intermediate": {
+              "n": 79,
+              "n_pos": 17
+            },
+            "high": {
+              "n": 345,
+              "n_pos": 271
+            }
+          }
         }
       },
       "train_sources": [
@@ -185,10 +311,10 @@
     },
     {
       "key": "af_risk_1y",
-      "name": "Future atrial fibrillation within 1 year",
+      "name": "New atrial fibrillation on a later ECG within 1 year",
       "group": "target",
       "kind": "risk",
-      "description": "Sinus rhythm ECG from a patient with no AF on any earlier ECG, who has AF or flutter on a later ECG within 1 year. Negatives have a later ECG at 1 year or beyond with no AF up to then.",
+      "description": "Sinus rhythm ECG from a patient with no AF on any earlier ECG, who has AF or flutter on a later ECG between 30 days and 1 year afterwards. AF within 30 days is left out (usually paroxysmal AF already present). AF is the ECG machine's reading. Calibrated to patients who had a later ECG at 1 year or beyond at the same hospital.",
       "trained": false,
       "calibration": null,
       "metrics": null,
@@ -197,10 +323,10 @@
     },
     {
       "key": "af_risk_5y",
-      "name": "Future atrial fibrillation within 5 years",
+      "name": "New atrial fibrillation on a later ECG within 5 years",
       "group": "target",
       "kind": "risk",
-      "description": "Sinus rhythm ECG from a patient with no AF on any earlier ECG, who has AF or flutter on a later ECG within 5 years. Negatives have a later ECG at 5 years or beyond with no AF up to then.",
+      "description": "Sinus rhythm ECG from a patient with no AF on any earlier ECG, who has AF or flutter on a later ECG between 30 days and 5 years afterwards. AF within 30 days is left out (usually paroxysmal AF already present). AF is the ECG machine's reading. Calibrated to patients who had a later ECG at 5 years or beyond at the same hospital.",
       "trained": false,
       "calibration": null,
       "metrics": null,
@@ -215,37 +341,79 @@
       "description": "Clinical diagnosis of acute myocardial infarction in a patient referred for angiography (Chongqing ACS dataset).",
       "trained": true,
       "calibration": {
-        "a": 1.2586,
-        "b": -0.5683
+        "a": 0.8198,
+        "b": -0.1771
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.863,
-          "auroc_lo": 0.845,
-          "auroc_hi": 0.88,
-          "auprc": 0.395,
-          "n": 6935,
-          "n_pos": 1198
+        "test_clean": {
+          "auroc": 0.895,
+          "auroc_lo": 0.865,
+          "auroc_hi": 0.926,
+          "auprc": 0.434,
+          "n": 8040,
+          "n_pos": 377
         },
-        "photo": {
-          "auroc": 0.827,
-          "auroc_lo": 0.81,
-          "auroc_hi": 0.844,
-          "auprc": 0.451,
-          "n": 6935,
-          "n_pos": 1198
+        "test_photo": {
+          "auroc": 0.862,
+          "auroc_lo": 0.831,
+          "auroc_hi": 0.893,
+          "auprc": 0.327,
+          "n": 8040,
+          "n_pos": 377
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.139,
-          "sensitivity": 0.9,
-          "specificity": 0.744
+          "threshold": 0.17605,
+          "sensitivity": 0.9009,
+          "specificity": 0.6289
         },
         "spec90": {
-          "threshold": 0.415,
-          "sensitivity": 0.678,
-          "specificity": 0.9
+          "threshold": 0.47745,
+          "sensitivity": 0.7629,
+          "specificity": 0.9001
+        },
+        "n_pos": 232,
+        "n_neg": 4713,
+        "bands": {
+          "low": {
+            "n": 2987,
+            "n_pos": 23
+          },
+          "intermediate": {
+            "n": 1310,
+            "n_pos": 32
+          },
+          "high": {
+            "n": 648,
+            "n_pos": 177
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.8727,
+            "specificity": 0.617
+          },
+          "spec90": {
+            "sensitivity": 0.7321,
+            "specificity": 0.8861
+          },
+          "n_pos": 377,
+          "n_neg": 7663,
+          "bands": {
+            "low": {
+              "n": 4776,
+              "n_pos": 48
+            },
+            "intermediate": {
+              "n": 2115,
+              "n_pos": 53
+            },
+            "high": {
+              "n": 1149,
+              "n_pos": 276
+            }
+          }
         }
       },
       "train_sources": [
@@ -257,30 +425,72 @@
       "name": "Acute MI pattern (ST elevation stage)",
       "group": "finding",
       "kind": "diagnosis",
-      "description": "Cardiologist-labeled acute stage of infarction (PTB-XL infarction stadium I or I to II). An ECG pattern label, not an angiographic label.",
+      "description": "Acute stage of infarction on the ECG (PTB-XL infarction stadium I or I to II with a confirmed infarction statement). An ECG pattern label, not an angiographic label.",
       "trained": true,
       "calibration": {
-        "a": 1.0554,
-        "b": 0.0024
+        "a": 0.874,
+        "b": 0.0557
       },
       "metrics": {
-        "clean": {
+        "test_clean": {
           "auroc": 0.91,
-          "auprc": 0.346,
-          "n": 2180,
-          "n_pos": 26
+          "auprc": 0.308,
+          "n": 2000,
+          "n_pos": 22
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.079,
-          "sensitivity": 0.9,
-          "specificity": 0.749
+          "threshold": 0.00415,
+          "sensitivity": 0.9231,
+          "specificity": 0.7098
         },
         "spec90": {
-          "threshold": 0.37,
-          "sensitivity": 0.801,
-          "specificity": 0.9
+          "threshold": 0.01285,
+          "sensitivity": 0.8077,
+          "specificity": 0.9002
+        },
+        "n_pos": 26,
+        "n_neg": 2154,
+        "bands": {
+          "low": {
+            "n": 1531,
+            "n_pos": 2
+          },
+          "intermediate": {
+            "n": 413,
+            "n_pos": 3
+          },
+          "high": {
+            "n": 236,
+            "n_pos": 21
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.9091,
+            "specificity": 0.6982
+          },
+          "spec90": {
+            "sensitivity": 0.7727,
+            "specificity": 0.8862
+          },
+          "n_pos": 22,
+          "n_neg": 1978,
+          "bands": {
+            "low": {
+              "n": 1383,
+              "n_pos": 2
+            },
+            "intermediate": {
+              "n": 375,
+              "n_pos": 3
+            },
+            "high": {
+              "n": 242,
+              "n_pos": 17
+            }
+          }
         }
       },
       "train_sources": [
@@ -295,37 +505,79 @@
       "description": "Cardiologist-labeled infarction of any location and age.",
       "trained": true,
       "calibration": {
-        "a": 1.2383,
-        "b": -0.2225
+        "a": 0.937,
+        "b": -0.5943
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.781,
-          "auroc_lo": 0.745,
-          "auroc_hi": 0.818,
-          "auprc": 0.344,
-          "n": 2609,
-          "n_pos": 271
+        "test_clean": {
+          "auroc": 0.93,
+          "auroc_lo": 0.916,
+          "auroc_hi": 0.945,
+          "auprc": 0.499,
+          "n": 7786,
+          "n_pos": 1747
         },
-        "photo": {
-          "auroc": 0.742,
-          "auroc_lo": 0.706,
-          "auroc_hi": 0.779,
-          "auprc": 0.326,
-          "n": 2609,
-          "n_pos": 271
+        "test_photo": {
+          "auroc": 0.912,
+          "auroc_lo": 0.897,
+          "auroc_hi": 0.926,
+          "auprc": 0.528,
+          "n": 7786,
+          "n_pos": 1747
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.092,
-          "sensitivity": 0.9,
-          "specificity": 0.674
+          "threshold": 0.17085,
+          "sensitivity": 0.9002,
+          "specificity": 0.5029
         },
         "spec90": {
-          "threshold": 0.404,
-          "sensitivity": 0.782,
-          "specificity": 0.9
+          "threshold": 0.59095,
+          "sensitivity": 0.669,
+          "specificity": 0.9002
+        },
+        "n_pos": 1423,
+        "n_neg": 4919,
+        "bands": {
+          "low": {
+            "n": 2616,
+            "n_pos": 142
+          },
+          "intermediate": {
+            "n": 2283,
+            "n_pos": 329
+          },
+          "high": {
+            "n": 1443,
+            "n_pos": 952
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.8729,
+            "specificity": 0.491
+          },
+          "spec90": {
+            "sensitivity": 0.6382,
+            "specificity": 0.8862
+          },
+          "n_pos": 1747,
+          "n_neg": 6039,
+          "bands": {
+            "low": {
+              "n": 3187,
+              "n_pos": 222
+            },
+            "intermediate": {
+              "n": 2797,
+              "n_pos": 410
+            },
+            "high": {
+              "n": 1802,
+              "n_pos": 1115
+            }
+          }
         }
       },
       "train_sources": [
@@ -340,37 +592,79 @@
       "description": "Cardiologist-labeled ischemic ST-T changes or subendocardial injury.",
       "trained": true,
       "calibration": {
-        "a": 1.2818,
-        "b": -0.4796
+        "a": 1.2474,
+        "b": -0.2618
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.856,
-          "auroc_lo": 0.829,
-          "auroc_hi": 0.883,
-          "auprc": 0.513,
-          "n": 1816,
-          "n_pos": 493
+        "test_clean": {
+          "auroc": 0.901,
+          "auroc_lo": 0.86,
+          "auroc_hi": 0.942,
+          "auprc": 0.443,
+          "n": 5816,
+          "n_pos": 213
         },
-        "photo": {
-          "auroc": 0.845,
-          "auroc_lo": 0.818,
-          "auroc_hi": 0.872,
-          "auprc": 0.514,
-          "n": 1816,
-          "n_pos": 493
+        "test_photo": {
+          "auroc": 0.858,
+          "auroc_lo": 0.817,
+          "auroc_hi": 0.899,
+          "auprc": 0.395,
+          "n": 5816,
+          "n_pos": 213
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.188,
-          "sensitivity": 0.9,
-          "specificity": 0.76
+          "threshold": 0.14915,
+          "sensitivity": 0.9032,
+          "specificity": 0.719
         },
         "spec90": {
-          "threshold": 0.557,
-          "sensitivity": 0.731,
-          "specificity": 0.9
+          "threshold": 0.41145,
+          "sensitivity": 0.576,
+          "specificity": 0.9001
+        },
+        "n_pos": 217,
+        "n_neg": 5704,
+        "bands": {
+          "low": {
+            "n": 4122,
+            "n_pos": 21
+          },
+          "intermediate": {
+            "n": 1104,
+            "n_pos": 71
+          },
+          "high": {
+            "n": 695,
+            "n_pos": 125
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.8779,
+            "specificity": 0.7069
+          },
+          "spec90": {
+            "sensitivity": 0.5446,
+            "specificity": 0.8861
+          },
+          "n_pos": 213,
+          "n_neg": 5603,
+          "bands": {
+            "low": {
+              "n": 3987,
+              "n_pos": 26
+            },
+            "intermediate": {
+              "n": 1075,
+              "n_pos": 71
+            },
+            "high": {
+              "n": 754,
+              "n_pos": 116
+            }
+          }
         }
       },
       "train_sources": [
@@ -385,38 +679,55 @@
       "description": "Cardiologist-labeled left ventricular hypertrophy on the ECG.",
       "trained": true,
       "calibration": {
-        "a": 0.9228,
-        "b": 0.0148
+        "a": 1.2156,
+        "b": -0.5498
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.93,
-          "auroc_lo": 0.901,
-          "auroc_hi": 0.958,
-          "auprc": 0.378,
-          "n": 5116,
-          "n_pos": 446
+        "test_clean": {
+          "auroc": 0.848,
+          "auroc_lo": 0.822,
+          "auroc_hi": 0.873,
+          "auprc": 0.343,
+          "n": 7289,
+          "n_pos": 542
         },
-        "photo": {
-          "auroc": 0.887,
-          "auroc_lo": 0.858,
-          "auroc_hi": 0.915,
-          "auprc": 0.362,
-          "n": 5116,
-          "n_pos": 446
+        "test_photo": {
+          "auroc": 0.81,
+          "auroc_lo": 0.784,
+          "auroc_hi": 0.836,
+          "auprc": 0.299,
+          "n": 7289,
+          "n_pos": 542
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.106,
-          "sensitivity": 0.9,
-          "specificity": 0.692
+          "threshold": 0.10945,
+          "sensitivity": 0.9003,
+          "specificity": 0.5419
         },
         "spec90": {
-          "threshold": 0.429,
-          "sensitivity": 0.563,
-          "specificity": 0.9
-        }
+          "threshold": 0.35155,
+          "sensitivity": 0.6469,
+          "specificity": 0.9001
+        },
+        "n_pos": 572,
+        "n_neg": 7119,
+        "bands": {
+          "low": {
+            "n": 3915,
+            "n_pos": 57
+          },
+          "intermediate": {
+            "n": 2695,
+            "n_pos": 145
+          },
+          "high": {
+            "n": 1081,
+            "n_pos": 370
+          }
+        },
+        "test": null
       },
       "train_sources": [
         "ptbxl"
@@ -442,25 +753,25 @@
       "description": "The recorded rhythm is atrial fibrillation or atrial flutter.",
       "trained": true,
       "calibration": {
-        "a": 0.9981,
-        "b": -0.5953
+        "a": 0.853,
+        "b": -0.0935
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.799,
-          "auroc_lo": 0.779,
-          "auroc_hi": 0.819,
-          "auprc": 0.386,
-          "n": 6259,
-          "n_pos": 900
+        "test_clean": {
+          "auroc": 0.898,
+          "auroc_lo": 0.883,
+          "auroc_hi": 0.913,
+          "auprc": 0.495,
+          "n": 7255,
+          "n_pos": 1638
         },
-        "photo": {
-          "auroc": 0.774,
-          "auroc_lo": 0.754,
-          "auroc_hi": 0.794,
-          "auprc": 0.374,
-          "n": 6259,
-          "n_pos": 900
+        "test_photo": {
+          "auroc": 0.853,
+          "auroc_lo": 0.838,
+          "auroc_hi": 0.868,
+          "auprc": 0.485,
+          "n": 7255,
+          "n_pos": 1638
         }
       },
       "thresholds": null,
@@ -476,37 +787,79 @@
       "description": "Complete left bundle branch block.",
       "trained": true,
       "calibration": {
-        "a": 1.2051,
-        "b": -0.3266
+        "a": 1.2981,
+        "b": -0.4054
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.815,
-          "auroc_lo": 0.791,
-          "auroc_hi": 0.84,
-          "auprc": 0.457,
-          "n": 3468,
-          "n_pos": 613
+        "test_clean": {
+          "auroc": 0.826,
+          "auroc_lo": 0.774,
+          "auroc_hi": 0.879,
+          "auprc": 0.358,
+          "n": 2600,
+          "n_pos": 129
         },
-        "photo": {
-          "auroc": 0.796,
-          "auroc_lo": 0.771,
-          "auroc_hi": 0.82,
-          "auprc": 0.375,
-          "n": 3468,
-          "n_pos": 613
+        "test_photo": {
+          "auroc": 0.788,
+          "auroc_lo": 0.736,
+          "auroc_hi": 0.841,
+          "auprc": 0.26,
+          "n": 2600,
+          "n_pos": 129
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.061,
+          "threshold": 0.10645,
           "sensitivity": 0.9,
-          "specificity": 0.717
+          "specificity": 0.683
         },
         "spec90": {
-          "threshold": 0.414,
-          "sensitivity": 0.744,
-          "specificity": 0.9
+          "threshold": 0.45525,
+          "sensitivity": 0.6588,
+          "specificity": 0.9002
+        },
+        "n_pos": 170,
+        "n_neg": 3256,
+        "bands": {
+          "low": {
+            "n": 2241,
+            "n_pos": 17
+          },
+          "intermediate": {
+            "n": 748,
+            "n_pos": 41
+          },
+          "high": {
+            "n": 437,
+            "n_pos": 112
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.876,
+            "specificity": 0.671
+          },
+          "spec90": {
+            "sensitivity": 0.6279,
+            "specificity": 0.8863
+          },
+          "n_pos": 129,
+          "n_neg": 2471,
+          "bands": {
+            "low": {
+              "n": 1674,
+              "n_pos": 16
+            },
+            "intermediate": {
+              "n": 564,
+              "n_pos": 32
+            },
+            "high": {
+              "n": 362,
+              "n_pos": 81
+            }
+          }
         }
       },
       "train_sources": [
@@ -521,37 +874,79 @@
       "description": "Complete right bundle branch block.",
       "trained": true,
       "calibration": {
-        "a": 0.8643,
-        "b": -0.299
+        "a": 1.0933,
+        "b": 0.0717
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.862,
-          "auroc_lo": 0.833,
-          "auroc_hi": 0.891,
-          "auprc": 0.476,
-          "n": 2015,
-          "n_pos": 422
+        "test_clean": {
+          "auroc": 0.861,
+          "auroc_lo": 0.84,
+          "auroc_hi": 0.881,
+          "auprc": 0.396,
+          "n": 6740,
+          "n_pos": 866
         },
-        "photo": {
-          "auroc": 0.818,
-          "auroc_lo": 0.789,
-          "auroc_hi": 0.848,
-          "auprc": 0.457,
-          "n": 2015,
-          "n_pos": 422
+        "test_photo": {
+          "auroc": 0.846,
+          "auroc_lo": 0.826,
+          "auroc_hi": 0.867,
+          "auprc": 0.368,
+          "n": 6740,
+          "n_pos": 866
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.105,
-          "sensitivity": 0.9,
-          "specificity": 0.579
+          "threshold": 0.09265,
+          "sensitivity": 0.9003,
+          "specificity": 0.56
         },
         "spec90": {
-          "threshold": 0.462,
-          "sensitivity": 0.538,
-          "specificity": 0.9
+          "threshold": 0.42855,
+          "sensitivity": 0.7021,
+          "specificity": 0.9001
+        },
+        "n_pos": 893,
+        "n_neg": 6055,
+        "bands": {
+          "low": {
+            "n": 3480,
+            "n_pos": 89
+          },
+          "intermediate": {
+            "n": 2236,
+            "n_pos": 177
+          },
+          "high": {
+            "n": 1232,
+            "n_pos": 627
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.873,
+            "specificity": 0.548
+          },
+          "spec90": {
+            "sensitivity": 0.6709,
+            "specificity": 0.8861
+          },
+          "n_pos": 866,
+          "n_neg": 5874,
+          "bands": {
+            "low": {
+              "n": 3329,
+              "n_pos": 110
+            },
+            "intermediate": {
+              "n": 2161,
+              "n_pos": 175
+            },
+            "high": {
+              "n": 1250,
+              "n_pos": 581
+            }
+          }
         }
       },
       "train_sources": [
@@ -566,8 +961,8 @@
       "description": "First degree AV block.",
       "trained": true,
       "calibration": {
-        "a": 0.9016,
-        "b": -0.373
+        "a": 1.2858,
+        "b": 0.0197
       },
       "metrics": null,
       "thresholds": null,
@@ -583,37 +978,79 @@
       "description": "Artificial pacemaker rhythm.",
       "trained": true,
       "calibration": {
-        "a": 1.1448,
-        "b": -0.1997
+        "a": 1.053,
+        "b": 0.0281
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.818,
-          "auroc_lo": 0.799,
-          "auroc_hi": 0.838,
-          "auprc": 0.367,
-          "n": 5707,
-          "n_pos": 924
+        "test_clean": {
+          "auroc": 0.875,
+          "auroc_lo": 0.861,
+          "auroc_hi": 0.888,
+          "auprc": 0.459,
+          "n": 8692,
+          "n_pos": 2065
         },
-        "photo": {
-          "auroc": 0.788,
-          "auroc_lo": 0.768,
-          "auroc_hi": 0.808,
-          "auprc": 0.404,
-          "n": 5707,
-          "n_pos": 924
+        "test_photo": {
+          "auroc": null,
+          "auroc_lo": null,
+          "auroc_hi": null,
+          "auprc": null,
+          "n": 37,
+          "n_pos": 0
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.094,
-          "sensitivity": 0.9,
-          "specificity": 0.634
+          "threshold": 0.09435,
+          "sensitivity": 0.9002,
+          "specificity": 0.494
         },
         "spec90": {
-          "threshold": 0.542,
-          "sensitivity": 0.552,
+          "threshold": 0.56175,
+          "sensitivity": 0.7574,
           "specificity": 0.9
+        },
+        "n_pos": 882,
+        "n_neg": 2830,
+        "bands": {
+          "low": {
+            "n": 1486,
+            "n_pos": 88
+          },
+          "intermediate": {
+            "n": 1275,
+            "n_pos": 126
+          },
+          "high": {
+            "n": 951,
+            "n_pos": 668
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.8731,
+            "specificity": 0.482
+          },
+          "spec90": {
+            "sensitivity": 0.7259,
+            "specificity": 0.8861
+          },
+          "n_pos": 2065,
+          "n_neg": 6627,
+          "bands": {
+            "low": {
+              "n": 3456,
+              "n_pos": 262
+            },
+            "intermediate": {
+              "n": 2982,
+              "n_pos": 304
+            },
+            "high": {
+              "n": 2254,
+              "n_pos": 1499
+            }
+          }
         }
       },
       "train_sources": [
@@ -625,40 +1062,82 @@
       "name": "Normal ECG",
       "group": "finding",
       "kind": "diagnosis",
-      "description": "Cardiologist-labeled normal ECG.",
+      "description": "ECG labeled normal, with none of the other findings in this list.",
       "trained": true,
       "calibration": {
-        "a": 1.2825,
-        "b": -0.2787
+        "a": 0.8939,
+        "b": -0.286
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.932,
-          "auroc_lo": 0.893,
-          "auroc_hi": 0.972,
-          "auprc": 0.404,
-          "n": 2078,
-          "n_pos": 228
+        "test_clean": {
+          "auroc": 0.85,
+          "auroc_lo": 0.837,
+          "auroc_hi": 0.863,
+          "auprc": 0.536,
+          "n": 8559,
+          "n_pos": 2201
         },
-        "photo": {
-          "auroc": 0.893,
-          "auroc_lo": 0.853,
-          "auroc_hi": 0.933,
-          "auprc": 0.385,
-          "n": 2078,
-          "n_pos": 228
+        "test_photo": {
+          "auroc": 0.815,
+          "auroc_lo": 0.802,
+          "auroc_hi": 0.828,
+          "auprc": 0.484,
+          "n": 8559,
+          "n_pos": 2201
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.109,
-          "sensitivity": 0.9,
-          "specificity": 0.744
+          "threshold": 0.12825,
+          "sensitivity": 0.9004,
+          "specificity": 0.5881
         },
         "spec90": {
-          "threshold": 0.408,
-          "sensitivity": 0.637,
-          "specificity": 0.9
+          "threshold": 0.42725,
+          "sensitivity": 0.8295,
+          "specificity": 0.9002
+        },
+        "n_pos": 833,
+        "n_neg": 2406,
+        "bands": {
+          "low": {
+            "n": 1498,
+            "n_pos": 83
+          },
+          "intermediate": {
+            "n": 810,
+            "n_pos": 59
+          },
+          "high": {
+            "n": 931,
+            "n_pos": 691
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.8732,
+            "specificity": 0.576
+          },
+          "spec90": {
+            "sensitivity": 0.7978,
+            "specificity": 0.8863
+          },
+          "n_pos": 2201,
+          "n_neg": 6358,
+          "bands": {
+            "low": {
+              "n": 3941,
+              "n_pos": 279
+            },
+            "intermediate": {
+              "n": 2139,
+              "n_pos": 166
+            },
+            "high": {
+              "n": 2479,
+              "n_pos": 1756
+            }
+          }
         }
       },
       "train_sources": [
@@ -673,37 +1152,79 @@
       "description": "Recorded sex is male.",
       "trained": true,
       "calibration": {
-        "a": 1.2873,
-        "b": -0.0998
+        "a": 0.9006,
+        "b": 0.1906
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.836,
-          "auroc_lo": 0.819,
-          "auroc_hi": 0.852,
-          "auprc": 0.411,
-          "n": 7558,
-          "n_pos": 1291
+        "test_clean": {
+          "auroc": 0.895,
+          "auroc_lo": 0.875,
+          "auroc_hi": 0.916,
+          "auprc": 0.423,
+          "n": 6536,
+          "n_pos": 831
         },
-        "photo": {
-          "auroc": 0.788,
-          "auroc_lo": 0.771,
-          "auroc_hi": 0.805,
-          "auprc": 0.36,
-          "n": 7558,
-          "n_pos": 1291
+        "test_photo": {
+          "auroc": 0.87,
+          "auroc_lo": 0.849,
+          "auroc_hi": 0.891,
+          "auprc": 0.418,
+          "n": 6536,
+          "n_pos": 831
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.198,
-          "sensitivity": 0.9,
-          "specificity": 0.576
+          "threshold": 0.05255,
+          "sensitivity": 0.9004,
+          "specificity": 0.7901
         },
         "spec90": {
-          "threshold": 0.54,
-          "sensitivity": 0.725,
+          "threshold": 0.47345,
+          "sensitivity": 0.5996,
           "specificity": 0.9
+        },
+        "n_pos": 914,
+        "n_neg": 6273,
+        "bands": {
+          "low": {
+            "n": 5047,
+            "n_pos": 91
+          },
+          "intermediate": {
+            "n": 965,
+            "n_pos": 275
+          },
+          "high": {
+            "n": 1175,
+            "n_pos": 548
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.8736,
+            "specificity": 0.7779
+          },
+          "spec90": {
+            "sensitivity": 0.5692,
+            "specificity": 0.8861
+          },
+          "n_pos": 831,
+          "n_neg": 5705,
+          "bands": {
+            "low": {
+              "n": 4543,
+              "n_pos": 105
+            },
+            "intermediate": {
+              "n": 870,
+              "n_pos": 253
+            },
+            "high": {
+              "n": 1123,
+              "n_pos": 473
+            }
+          }
         }
       },
       "train_sources": [
@@ -720,37 +1241,79 @@
       "description": "Age above 40 years.",
       "trained": true,
       "calibration": {
-        "a": 0.9905,
-        "b": -0.2948
+        "a": 1.1741,
+        "b": -0.2458
       },
       "metrics": {
-        "clean": {
+        "test_clean": {
           "auroc": 0.783,
-          "auroc_lo": 0.765,
-          "auroc_hi": 0.801,
-          "auprc": 0.378,
-          "n": 6702,
-          "n_pos": 1113
+          "auroc_lo": 0.769,
+          "auroc_hi": 0.797,
+          "auprc": 0.445,
+          "n": 6871,
+          "n_pos": 1885
         },
-        "photo": {
-          "auroc": 0.734,
-          "auroc_lo": 0.716,
-          "auroc_hi": 0.752,
-          "auprc": 0.327,
-          "n": 6702,
-          "n_pos": 1113
+        "test_photo": {
+          "auroc": 0.733,
+          "auroc_lo": 0.719,
+          "auroc_hi": 0.747,
+          "auprc": 0.412,
+          "n": 6871,
+          "n_pos": 1885
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.162,
-          "sensitivity": 0.9,
-          "specificity": 0.523
+          "threshold": 0.17745,
+          "sensitivity": 0.9002,
+          "specificity": 0.7319
         },
         "spec90": {
-          "threshold": 0.461,
-          "sensitivity": 0.817,
-          "specificity": 0.9
+          "threshold": 0.50145,
+          "sensitivity": 0.7209,
+          "specificity": 0.9003
+        },
+        "n_pos": 842,
+        "n_neg": 2227,
+        "bands": {
+          "low": {
+            "n": 1714,
+            "n_pos": 84
+          },
+          "intermediate": {
+            "n": 526,
+            "n_pos": 151
+          },
+          "high": {
+            "n": 829,
+            "n_pos": 607
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.8732,
+            "specificity": 0.72
+          },
+          "spec90": {
+            "sensitivity": 0.6902,
+            "specificity": 0.8863
+          },
+          "n_pos": 1885,
+          "n_neg": 4986,
+          "bands": {
+            "low": {
+              "n": 3829,
+              "n_pos": 239
+            },
+            "intermediate": {
+              "n": 1174,
+              "n_pos": 345
+            },
+            "high": {
+              "n": 1868,
+              "n_pos": 1301
+            }
+          }
         }
       },
       "train_sources": [
@@ -767,37 +1330,79 @@
       "description": "Age above 60 years.",
       "trained": true,
       "calibration": {
-        "a": 0.8084,
-        "b": -0.3572
+        "a": 0.9813,
+        "b": 0.0086
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.933,
-          "auroc_lo": 0.906,
-          "auroc_hi": 0.96,
-          "auprc": 0.466,
-          "n": 4791,
-          "n_pos": 483
+        "test_clean": {
+          "auroc": 0.847,
+          "auroc_lo": 0.824,
+          "auroc_hi": 0.87,
+          "auprc": 0.413,
+          "n": 4439,
+          "n_pos": 669
         },
-        "photo": {
-          "auroc": 0.891,
-          "auroc_lo": 0.863,
-          "auroc_hi": 0.918,
-          "auprc": 0.433,
-          "n": 4791,
-          "n_pos": 483
+        "test_photo": {
+          "auroc": 0.832,
+          "auroc_lo": 0.809,
+          "auroc_hi": 0.855,
+          "auprc": 0.376,
+          "n": 4439,
+          "n_pos": 669
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.104,
-          "sensitivity": 0.9,
-          "specificity": 0.459
+          "threshold": 0.13435,
+          "sensitivity": 0.9023,
+          "specificity": 0.7268
         },
         "spec90": {
-          "threshold": 0.54,
-          "sensitivity": 0.656,
-          "specificity": 0.9
+          "threshold": 0.44695,
+          "sensitivity": 0.7109,
+          "specificity": 0.9001
+        },
+        "n_pos": 256,
+        "n_neg": 1442,
+        "bands": {
+          "low": {
+            "n": 1073,
+            "n_pos": 25
+          },
+          "intermediate": {
+            "n": 299,
+            "n_pos": 49
+          },
+          "high": {
+            "n": 326,
+            "n_pos": 182
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.8759,
+            "specificity": 0.7151
+          },
+          "spec90": {
+            "sensitivity": 0.6816,
+            "specificity": 0.8862
+          },
+          "n_pos": 669,
+          "n_neg": 3770,
+          "bands": {
+            "low": {
+              "n": 2779,
+              "n_pos": 83
+            },
+            "intermediate": {
+              "n": 775,
+              "n_pos": 130
+            },
+            "high": {
+              "n": 885,
+              "n_pos": 456
+            }
+          }
         }
       },
       "train_sources": [
@@ -814,43 +1419,102 @@
       "description": "Age above 75 years.",
       "trained": true,
       "calibration": {
-        "a": 0.9859,
-        "b": -0.2183
+        "a": 1.2306,
+        "b": -0.0141
       },
       "metrics": {
-        "clean": {
-          "auroc": 0.82,
-          "auroc_lo": 0.795,
-          "auroc_hi": 0.845,
-          "auprc": 0.341,
-          "n": 8992,
-          "n_pos": 580
+        "test_clean": {
+          "auroc": 0.921,
+          "auroc_lo": 0.882,
+          "auroc_hi": 0.96,
+          "auprc": 0.412,
+          "n": 2167,
+          "n_pos": 233
         },
-        "photo": {
-          "auroc": 0.795,
-          "auroc_lo": 0.77,
-          "auroc_hi": 0.819,
-          "auprc": 0.341,
-          "n": 8992,
-          "n_pos": 580
+        "test_photo": {
+          "auroc": 0.908,
+          "auroc_lo": 0.869,
+          "auroc_hi": 0.947,
+          "auprc": 0.496,
+          "n": 2167,
+          "n_pos": 233
         }
       },
       "thresholds": {
         "sens90": {
-          "threshold": 0.141,
-          "sensitivity": 0.9,
-          "specificity": 0.706
+          "threshold": 0.13105,
+          "sensitivity": 0.9011,
+          "specificity": 0.6349
         },
         "spec90": {
-          "threshold": 0.565,
-          "sensitivity": 0.711,
-          "specificity": 0.9
+          "threshold": 0.54355,
+          "sensitivity": 0.7141,
+          "specificity": 0.9001
+        },
+        "n_pos": 647,
+        "n_neg": 5366,
+        "bands": {
+          "low": {
+            "n": 3471,
+            "n_pos": 64
+          },
+          "intermediate": {
+            "n": 1544,
+            "n_pos": 121
+          },
+          "high": {
+            "n": 998,
+            "n_pos": 462
+          }
+        },
+        "test": {
+          "sens90": {
+            "sensitivity": 0.8755,
+            "specificity": 0.6231
+          },
+          "spec90": {
+            "sensitivity": 0.6824,
+            "specificity": 0.8862
+          },
+          "n_pos": 233,
+          "n_neg": 1934,
+          "bands": {
+            "low": {
+              "n": 1234,
+              "n_pos": 29
+            },
+            "intermediate": {
+              "n": 554,
+              "n_pos": 45
+            },
+            "high": {
+              "n": 379,
+              "n_pos": 159
+            }
+          }
         }
       },
       "train_sources": [
         "ptbxl",
         "chongqing",
         "echonext"
+      ]
+    },
+    {
+      "key": "aux_ecg_page",
+      "name": "Full 12-lead ECG page",
+      "group": "aux",
+      "kind": "diagnosis",
+      "description": "The image shows a 12-lead ECG page. Positives are rendered ECG pages; negatives are generated non-ECG images and pages with too few leads (ecgai.render). Trained only by the image model.",
+      "trained": true,
+      "calibration": {
+        "a": 1.0,
+        "b": 0.0
+      },
+      "metrics": null,
+      "thresholds": null,
+      "train_sources": [
+        "synthetic"
       ]
     }
   ],
@@ -886,9 +1550,17 @@
       "n_train": 72000
     }
   ],
-  "notes": "Placeholder for interface development. The network has random weights and was never trained, so every number it produces is meaningless. All metrics, thresholds, and dataset sizes shown for this model are invented. A trained export replaces model.onnx and model_meta.json.",
+  "notes": "Placeholder for interface development. The network has random weights and was never trained, so every number it produces is meaningless. All metrics, thresholds, counts, and dataset sizes shown for this model are invented. The input check of this placeholder is a fixed brightness rule (bright pictures pass, dark pictures are flagged) and does not recognise ECGs. A trained export replaces model.onnx and model_meta.json.",
   "disclaimer": "Research and education use only. Not a medical device and not cleared by any regulator. Outputs are statistical estimates from an experimental model trained on public datasets and must not be used to diagnose, treat, or triage patients.",
-  "schema_version": 1,
+  "schema_version": 2,
   "input_name": "image",
-  "output_name": "logits"
+  "output_name": "logits",
+  "input_check": {
+    "task": "aux_ecg_page",
+    "threshold": 0.5,
+    "ecg_pass_rate": 0.991,
+    "non_ecg_reject_rate": 0.968,
+    "n_ecg": 4000,
+    "n_non_ecg": 4000
+  }
 }

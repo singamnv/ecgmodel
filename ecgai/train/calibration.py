@@ -73,6 +73,12 @@ def fit_platt(y: np.ndarray, logit: np.ndarray, min_per_class: int = MIN_PER_CLA
 
 
 def apply_platt(logit: np.ndarray, calibration: dict[str, float]) -> np.ndarray:
-    """Calibrated probabilities sigmoid(a * logit + b), same shape as logit (float64)."""
+    """Calibrated probabilities sigmoid(a * logit + b), same shape as logit (float64).
+
+    This uses scipy's expit. The serving code (ecgai.meta, web/meta.js) writes the sigmoid out
+    by hand, and the two can differ in the last bit. That cannot move an ECG into another risk
+    band, because ecgai.train.metrics.operating_thresholds never puts a threshold on (or right
+    next to) an observed probability.
+    """
     z = float(calibration["a"]) * np.asarray(logit, dtype=np.float64) + float(calibration["b"])
     return expit(z)

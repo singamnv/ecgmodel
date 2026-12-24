@@ -23,6 +23,7 @@ import math
 import os
 import random
 import re
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -132,12 +133,18 @@ class CombinedData:
             & (c["val_neg"] >= MIN_VAL_PER_CLASS)
         ).to_numpy(dtype=bool)
 
-    def train_sources(self) -> dict[str, list[str]]:
-        """For every task, the dataset keys that contribute labeled TRAIN rows (sorted)."""
+    def train_sources(self, positives_only: bool = False) -> dict[str, list[str]]:
+        """For every task, the dataset keys that contribute labeled TRAIN rows (sorted).
+
+        positives_only=True counts only datasets with at least one labeled POSITIVE train row.
+        The difference matters for a task such as omi: PTB-XL supplies presumptive negatives
+        only, so it is a source of labels but not a place where the task was learned to be found.
+        """
         train = self.split_indices("train")
         datasets = self.index["dataset"].to_numpy()[train]
-        labeled = ~np.isnan(self.labels[train])
-        return {key: sorted({str(d) for d in datasets[labeled[:, t]]}) for t, key in enumerate(self.task_keys)}
+        labels = self.labels[train]
+        used = labels == 1.0 if positives_only else ~np.isnan(labels)
+        return {key: sorted({str(d) for d in datasets[used[:, t]]}) for t, key in enumerate(self.task_keys)}
 
 
 def load_data(store_dirs: Sequence[str | Path]) -> CombinedData:
@@ -146,6 +153,9 @@ def load_data(store_dirs: Sequence[str | Path]) -> CombinedData:
     Beyond the per-store contract checks of SignalStore.open, this verifies that ecg_uid is unique
     across stores, that no patient_uid appears in more than one split across stores, and that
     label columns belong to the task registry and hold only 0, 1, or NaN.
+
+    A manifest with a sample_weight column is refused: nothing downstream applies weights, so
+    such a store would be calibrated to its sampling scheme instead of the real prevalence.
     """
     if isinstance(store_dirs, (str, Path)):
         store_dirs = [store_dirs]
@@ -158,6 +168,13 @@ def load_data(store_dirs: Sequence[str | Path]) -> CombinedData:
         unknown = [c for c in store.label_columns() if c[len(LABEL_PREFIX):] not in TASK_KEYS]
         if unknown:
             raise ValueError(f"{store.root}: label columns not in the task registry: {unknown}")
+        if "sample_weight" in m.columns:
+            raise ValueError(
+                f"{store.root}: the manifest has a sample_weight column, and sample weights are not supported. "
+                "Calibration, metrics and thresholds count every row once, so a weighted (oversampled) validation "
+                "or test split would give wrong probabilities. Rebuild the store so that val and test are sampled "
+                "at natural prevalence and the column is gone."
+            )
         frame = m[list(BASE_COLUMNS)].copy()
         frame["store_id"] = store_id
         frames.append(frame[list(INDEX_COLUMNS)])
@@ -209,13 +226,42 @@ def save_teacher_logits(
     os.replace(tmp, path)
 
 
-def load_teacher_logits(path: str | Path, data: CombinedData) -> tuple[np.ndarray, np.ndarray]:
+def teacher_coverage(logits: np.ndarray, data: CombinedData) -> dict:
+    """Share of ECGs that have a teacher prediction, overall and per dataset.
+
+    logits: float [N, T] aligned to the rows of data (as returned by load_teacher_logits). A row
+    counts as covered when at least one of its logits is finite.
+    Returns {"overall": float, "by_dataset": {dataset: {"n": int, "covered": int, "share": float}}}.
+    """
+    logits = np.asarray(logits)
+    if logits.ndim != 2 or logits.shape[0] != len(data):
+        raise ValueError(f"logits have shape {logits.shape}, expected ({len(data)}, T)")
+    covered = np.isfinite(logits).any(axis=1)
+    datasets = data.index["dataset"].to_numpy()
+    by_dataset = {}
+    for name in sorted({str(d) for d in pd.unique(datasets)}):
+        rows = datasets == name
+        n, hit = int(rows.sum()), int(covered[rows].sum())
+        by_dataset[name] = {"n": n, "covered": hit, "share": hit / n if n else 0.0}
+    return {"overall": float(covered.mean()) if len(covered) else 0.0, "by_dataset": by_dataset}
+
+
+def load_teacher_logits(path: str | Path, data: CombinedData, *, min_coverage: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """Read a teacher logits file and align it to the rows of data.
 
     Returns (logits float32 [N, T] in data.index row order, trained_mask bool [T]). ECGs that the
     file does not contain, and tasks the teacher did not train, are NaN
     (ecgai.train.losses.kd_bce_with_logits skips NaN entries).
+
+    Coverage: a file written for other stores still loads, it just leaves those ECGs without a
+    teacher, and distillation would then quietly cover only part of the data. So the share of
+    covered ECGs is checked per dataset (teacher_coverage):
+      * a dataset below min_coverage (a share between 0 and 1) raises ValueError. The default 0
+        never raises; a trainer that expects a complete teacher should pass about 0.99.
+      * otherwise a dataset that is not fully covered gives a UserWarning with the shares.
     """
+    if not 0.0 <= float(min_coverage) <= 1.0:
+        raise ValueError("min_coverage must be between 0 and 1")
     with np.load(path, allow_pickle=False) as z:
         uids, logits = z["ecg_uid"], z["logits"]
         file_keys = tuple(str(k) for k in z["task_keys"]) if "task_keys" in z.files else tuple(data.task_keys)
@@ -231,6 +277,17 @@ def load_teacher_logits(path: str | Path, data: CombinedData) -> tuple[np.ndarra
     out = np.full((len(data), len(file_keys)), np.nan, dtype=np.float32)
     found = ~np.isnan(rows)
     out[found] = logits[rows[found].astype(np.int64)]
+
+    coverage = teacher_coverage(out, data)
+    shares = ", ".join(f"{name} {c['covered']} of {c['n']} ({c['share']:.1%})" for name, c in coverage["by_dataset"].items())
+    low = [name for name, c in coverage["by_dataset"].items() if c["share"] < float(min_coverage)]
+    if low:
+        raise ValueError(
+            f"{path}: teacher predictions cover too few ECGs of {low} (min_coverage {float(min_coverage):.0%}). "
+            f"ECGs with a teacher prediction per dataset: {shares}. Was the teacher run on the same stores?"
+        )
+    if any(c["share"] < 1.0 for c in coverage["by_dataset"].values()):
+        warnings.warn(f"{path}: not every ECG has a teacher prediction. Covered per dataset: {shares}", UserWarning, stacklevel=2)
     return out, trained
 
 
@@ -411,6 +468,20 @@ def json_safe(obj: Any) -> Any:
     become None.
     """
     return _plain(obj, keep_tensors=False, nan_to_none=True)
+
+
+def logged_epochs(path: str | Path) -> set[int]:
+    """Epoch numbers that already have a line in a log.jsonl (empty when the file is missing)."""
+    path = Path(path)
+    if not path.exists():
+        return set()
+    epochs = set()
+    for line in path.read_text().splitlines():
+        try:
+            epochs.add(int(json.loads(line)["epoch"]))
+        except (ValueError, KeyError, TypeError):
+            continue  # a line cut off by a kill
+    return epochs
 
 
 def append_jsonl(path: str | Path, record: Mapping[str, Any]) -> None:

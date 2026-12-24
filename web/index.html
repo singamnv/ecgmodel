@@ -9,6 +9,8 @@
   <title>ECG image model (research preview)</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="styles.css">
+  <!-- startup-check.js comes first: scripts run in this order, so its timers start even when app.js or one of its imports never finishes downloading. -->
+  <script src="startup-check.js" defer></script>
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -48,7 +50,7 @@
             <button type="button" class="btn touch-only" id="camera-button">Take photo</button>
             <button type="button" class="btn" id="paste-button" hidden>Paste from clipboard</button>
           </div>
-          <p class="hint">PNG, JPEG, WebP, GIF, or BMP, up to 15 MB. A complete, upright 12-lead printout, screenshot, or PDF export works best.</p>
+          <p class="hint">PNG, JPEG, WebP, GIF, or BMP, up to 15 MB. The ECG page must be upright and show all 12 leads. If a photo comes out sideways, turn it with the Rotate button that appears under your image.</p>
           <input type="file" id="file-input" class="visually-hidden" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" tabindex="-1" aria-hidden="true">
           <input type="file" id="camera-input" class="visually-hidden" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
         </div>
@@ -61,15 +63,18 @@
         <div class="alert" id="error" role="alert" hidden></div>
 
         <div class="previews" id="previews" hidden>
-          <figure>
-            <img id="preview-original" alt="The ECG image you provided">
-            <figcaption><strong>Your image</strong> <span id="original-info"></span></figcaption>
+          <figure id="original-figure">
+            <div class="preview-frame" id="original-frame" data-rotate="0">
+              <img id="preview-original" alt="The ECG image you provided">
+            </div>
+            <figcaption><strong>Your image</strong> <span id="original-info"></span> <span id="rotate-state"></span></figcaption>
+            <button type="button" class="btn btn-small" id="rotate-button" aria-label="Rotate 90 degrees clockwise and analyze again">Rotate 90 degrees</button>
           </figure>
-          <figure>
+          <figure id="model-figure" class="is-empty">
             <canvas id="preview-model" width="448" height="320" role="img" aria-label="The grayscale image the model received"></canvas>
             <figcaption><strong>What the model sees</strong> <span id="model-info"></span></figcaption>
           </figure>
-          <p class="hint previews-hint">Check the right-hand picture: the whole ECG should be visible, upright, and legible. If it is not, crop or retake the image.</p>
+          <p class="hint previews-hint">Check the right-hand picture: the whole ECG page should be visible, upright, and legible. If it lies on its side, use Rotate. If part of it is missing or unreadable, crop or retake the image.</p>
         </div>
       </section>
 
@@ -78,7 +83,11 @@
           <h2 id="results-title" tabindex="-1">Results</h2>
           <p class="run-info" id="run-info"></p>
         </div>
-        <p class="notice notice-warning inline-notice" id="input-warning" role="alert" hidden>The image the model received looks blank or nearly uniform. Check the preview on the left: the estimates below are not meaningful for such an input.</p>
+        <div class="notice notice-warning inline-notice input-note" id="input-note" hidden>
+          <p><strong id="input-note-title"></strong></p>
+          <p id="input-note-text"></p>
+          <button type="button" class="btn btn-small" id="show-anyway" hidden>Show estimates anyway</button>
+        </div>
         <p class="hint" id="results-hint">Add an image to see estimates. The rows below list what this model can estimate; open a row for its definition and validation data.</p>
 
         <h3 id="target-title">Clinical targets</h3>
@@ -99,10 +108,11 @@
       <h2 id="explain-title">How to read these numbers</h2>
       <ul class="explain">
         <li><strong>Calibrated to the training cohorts.</strong> Each percentage is the model's probability for that label, calibrated on the validation split of the training datasets. Those are hospital and angiography-referred cohorts, where disease is far more common than in screening or primary care. In a low-prevalence setting the same ECG warrants a lower probability than the one shown, so these numbers overstate risk there.</li>
-        <li><strong>Bands are descriptive.</strong> High means the probability is at or above the threshold that gave 90% specificity on validation data. Intermediate means it is at or above the threshold that gave 90% sensitivity. Low means it is below both. Bands are not clinical risk categories.</li>
+        <li><strong>Bands compare with two cuts, they do not say "likely".</strong> Each label has two cuts, chosen on validation data: one that still catches 90% of the ECGs with the finding, and one that flags only 10% of the ECGs without it. Low means the percentage is below both cuts. High means it is at or above both. Intermediate is anything between. For a rare finding both cuts can be small, so High can stand next to a percentage of 1% or 2%: the row then tells you how many validation ECG images in that band really had the finding. Bands are not clinical risk categories.</li>
+        <li><strong>The input is checked first.</strong> If the image looks blank, or the model does not recognise a full 12-lead ECG page, no percentages are shown. The page check was trained on generated examples and can be wrong, so you can ask to see the estimates anyway.</li>
         <li><strong>Neither value settles a diagnosis.</strong> A low probability does not rule a condition out, and a high probability does not confirm it.</li>
         <li><strong>Missing targets are not negatives.</strong> Anything listed under "Not available in this model" is not predicted at all.</li>
-        <li><strong>The model reads pixels.</strong> Cropped, rotated, blurred, or partial images, and layouts unlike a standard 12-lead printout, degrade the estimates. Use the "What the model sees" preview to check the input.</li>
+        <li><strong>The model reads pixels.</strong> Cropped, sideways, blurred, or partial images, and layouts unlike a standard 12-lead printout, degrade the estimates. Use the "What the model sees" preview to check the input, and the Rotate button to turn a sideways page upright.</li>
       </ul>
     </section>
 

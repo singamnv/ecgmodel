@@ -4,13 +4,17 @@ Usage:
     .venv/bin/python -m ecgai.train.train_signal --config configs/signal_teacher.yaml
     .venv/bin/python -m ecgai.train.train_signal --config configs/signal_teacher.yaml --set epochs=3 torch_threads=2
     .venv/bin/python -m ecgai.train.train_signal --config configs/signal_teacher.yaml --resume
+    .venv/bin/python -m ecgai.train.train_signal --config configs/signal_teacher.yaml --eval-only
 
 Outputs in OUT (config out_dir, default runs/<name>):
     log.jsonl            one JSON line per epoch (losses, validation AUROC per task, throughput)
     last.pt              checkpoint after the most recent epoch (also holds what --resume needs)
     best.pt              checkpoint of the epoch with the best validation summary score
-    metrics.json         best.pt evaluated on val and test (bootstrap CIs on test), Platt
-                         calibration and operating thresholds fitted on val
+    metrics.json         best.pt evaluated on val and test (bootstrap intervals over patients on
+                         test), Platt calibration and the thresholds objects fitted on val, with
+                         the held-out test rates of those thresholds, metrics per dataset
+                         ("val_by_dataset", "test_by_dataset") and shortcut probes ("probes",
+                         see ecgai.train.probes)
     teacher_logits.npz   ecg_uid (str [N]) and logits (float32 [N, T]) for EVERY row of every
                          store, from the EMA weights of best.pt, plus task_keys (str [T]) and
                          trained_mask (bool [T]). Columns of tasks the teacher did not train
@@ -18,7 +22,17 @@ Outputs in OUT (config out_dir, default runs/<name>):
 
 Validation, model selection, and all final outputs use the EMA weights. Logits of the TRAIN rows
 in teacher_logits.npz are in-sample predictions (the teacher was fitted on those labels); val and
-test rows are out of sample.
+test rows are out of sample. metrics.json reports how large that gap is (probes.train_gap).
+
+--resume continues from last.pt. It refuses when the stores, the seed, the batch size or the
+model size (width, depth) differ from the checkpoint, or when the validation labels changed (a
+rebuilt store). A resumed run gives the same weights as an uninterrupted one (same number of
+torch threads assumed), and log.jsonl gets the line of an epoch whose checkpoint was written
+just before the run was killed.
+
+--eval-only skips training: it loads best.pt from OUT and writes metrics.json and
+teacher_logits.npz again. Use it to recompute the outputs of a finished run with newer
+evaluation code. It reads checkpoints written by older versions of this trainer.
 """
 from __future__ import annotations
 
@@ -47,13 +61,15 @@ from ecgai.train.common import (
     load_checkpoint,
     load_config,
     load_data,
+    logged_epochs,
     save_checkpoint,
     save_teacher_logits,
     seed_everything,
     weight_decay_groups,
 )
 from ecgai.train.losses import masked_bce_with_logits
-from ecgai.train.metrics import evaluate_tasks, operating_thresholds, summary_score
+from ecgai.train.metrics import OPERATING_POINTS, evaluate_tasks, operating_thresholds, summary_score, thresholds_on_split
+from ecgai.train.probes import run_probes, summary_lines
 
 # Every accepted config key with its default. Unknown keys are rejected so a typo in --set
 # cannot silently do nothing.
@@ -82,8 +98,19 @@ DEFAULTS: dict = {
     # optimizer, validation, and the final outputs stay in float32.
     "bf16": False,
     "eval_batch_size": 256,
-    "n_boot": 200,  # bootstrap resamples for the test AUROC intervals
+    "n_boot": 200,  # bootstrap resamples (of patients) for the test AUROC intervals
 }
+
+# --resume refuses when one of these differs from the checkpoint: the run would no longer be the
+# same experiment (other data, other batches), or the stored weights would not fit the model
+# (width, depth).
+RESUME_MUST_MATCH: tuple[str, ...] = ("stores", "seed", "batch_size", "width", "depth")
+# Config keys that may differ on --resume without a note (they do not change what is learned,
+# or changing them is the point of resuming).
+RESUME_MAY_DIFFER: tuple[str, ...] = ("epochs", "num_workers", "torch_threads", "eval_batch_size", "n_boot", "name", "out_dir")
+# Added to the per-epoch seed for the global random generators, so that they do not repeat the
+# stream of the generator that orders the batches.
+_GLOBAL_SEED_OFFSET = 1_000_000_007
 
 
 @dataclass(frozen=True)
@@ -213,8 +240,12 @@ def train_one_epoch(
     train_labels: float32 [N, T] for ALL rows of data, with untrainable tasks set to NaN.
     epoch: 1-based. Returns (mean loss, new global step, samples per second, last learning rate).
     """
-    # Seeded per epoch so that a resumed run sees the same batches as an uninterrupted one.
-    generator = torch.Generator().manual_seed(int(cfg["seed"]) * 100_003 + epoch)
+    # Everything random is seeded per epoch, so that a resumed run repeats an uninterrupted one:
+    # this generator gives the batch order and the augmentation, the global generators give the
+    # rest (dropout draws from torch's global generator).
+    epoch_seed = int(cfg["seed"]) * 100_003 + epoch
+    seed_everything(epoch_seed + _GLOBAL_SEED_OFFSET)
+    generator = torch.Generator().manual_seed(epoch_seed)
     order = torch.randperm(len(train_rows), generator=generator).numpy()
     batch_size = int(cfg["batch_size"])
     loader = DataLoader(
@@ -250,60 +281,144 @@ def train_one_epoch(
     return loss_sum / max(1, n_seen), global_step, n_seen / max(seconds, 1e-9), lr
 
 
-def final_evaluation(cfg: dict, data: CombinedData, out_dir: Path, train_stats: dict) -> dict:
-    """Evaluate best.pt, write metrics.json and teacher_logits.npz, and return the metrics dict."""
+def _val_label_differences(val_metrics: dict | None, data: CombinedData) -> list[str]:
+    """Tasks whose validation label counts differ between a checkpoint and the data given now.
+
+    val_metrics: the validation metrics stored in a checkpoint (they hold n and n_pos per task).
+    A difference means the stores were rebuilt or replaced after the checkpoint was written.
+    Returns one sentence per differing task, empty when everything matches.
+    """
+    if not val_metrics:
+        return []
+    counts = data.label_counts()
+    out = []
+    for key in data.task_keys:
+        stored = val_metrics.get(key)
+        if not stored or "n" not in stored or "n_pos" not in stored:
+            continue
+        now_pos = int(counts.loc[key, "val_pos"])
+        now_n = now_pos + int(counts.loc[key, "val_neg"])
+        if (int(stored["n"]), int(stored["n_pos"])) != (now_n, now_pos):
+            out.append(f"{key}: {int(stored['n_pos'])} positives of {int(stored['n'])} labeled val ECGs in the checkpoint, {now_pos} of {now_n} now")
+    return out
+
+
+def _data_warnings(ckpt: dict, cfg: dict, data: CombinedData) -> list[str]:
+    """Reasons to doubt that `data` is the data the checkpoint was trained on (empty when none)."""
+    notes = []
+    trained_on = [str(s) for s in ckpt["config"].get("stores", [])]
+    if trained_on and trained_on != cfg["stores"]:
+        notes.append(f"the checkpoint was trained on the stores {trained_on}, this evaluation uses {cfg['stores']}")
+    differences = _val_label_differences(ckpt["val_metrics"], data)
+    if differences:
+        more = f" (and {len(differences) - 3} more tasks)" if len(differences) > 3 else ""
+        notes.append(
+            "the validation labels are not the ones the checkpoint was validated on, so the stores were rebuilt or replaced "
+            f"after training: {'; '.join(differences[:3])}{more}. Patients may have moved between splits; retrain to be sure."
+        )
+    return notes
+
+
+def _check_resume(ckpt: dict, cfg: dict, data: CombinedData, path: Path) -> None:
+    """Refuse to continue a run with other data or other batches than it was started with."""
+    old = ckpt["config"]
+    wrong = [k for k in RESUME_MUST_MATCH if k in old and old[k] != cfg[k]]
+    if wrong:
+        details = "; ".join(f"{k} is {old[k]!r} in the checkpoint and {cfg[k]!r} now" for k in wrong)
+        raise ValueError(f"cannot resume from {path}: {details}. Use the settings of the checkpoint, or start a new run in another out_dir.")
+    differences = _val_label_differences(ckpt["val_metrics"], data)
+    if differences:
+        raise ValueError(
+            f"cannot resume from {path}: the validation labels changed since the checkpoint was written, so the stores were "
+            f"rebuilt ({'; '.join(differences[:3])}). Start a new run in another out_dir."
+        )
+    changed = sorted(k for k in cfg if k not in RESUME_MUST_MATCH + RESUME_MAY_DIFFER and k in old and old[k] != cfg[k])
+    if changed:
+        print(f"[{cfg['name']}] note: resuming with changed settings: " + ", ".join(f"{k} {old[k]!r} -> {cfg[k]!r}" for k in changed), flush=True)
+
+
+def _stored_score(ckpt: dict, task_keys: tuple[str, ...], trainable: np.ndarray) -> float:
+    """Validation summary score of a checkpoint, computed from the validation metrics it stores.
+
+    Recomputing it (instead of trusting a stored number) keeps scores comparable when the
+    checkpoint was written by a version with another summary_score rule.
+    """
+    if ckpt.get("val_metrics"):
+        return summary_score(ckpt["val_metrics"], task_keys, trainable)
+    return float(ckpt["extra"].get("val_summary", -math.inf))
+
+
+def final_evaluation(cfg: dict, data: CombinedData, out_dir: Path, train_stats: dict, epochs_run: int | None = None) -> dict:
+    """Evaluate best.pt, write metrics.json and teacher_logits.npz, and return the metrics dict.
+
+    Calibration, thresholds and probe flags are fitted on the validation split only. The test
+    split gives the reported test metrics (bootstrap intervals resample patients) and the
+    out-of-sample rates of the validation thresholds (the "test" block of each thresholds object).
+    epochs_run: number of epochs the run trained, when it is not cfg["epochs"] (--eval-only).
+    """
     ckpt = load_checkpoint(out_dir / "best.pt")
     task_keys = tuple(ckpt["task_keys"])
+    if ckpt["kind"] != "signal":
+        raise ValueError(f"{out_dir / 'best.pt'} is not a signal model checkpoint")
     if task_keys != tuple(data.task_keys):
         raise ValueError("best.pt was trained with a different task registry")
     trained = np.asarray(ckpt["trained_mask"], dtype=bool)
     model = _build_model(ckpt["config"], len(task_keys))
     model.load_state_dict(ckpt["ema_state"] if ckpt["ema_state"] is not None else ckpt["model_state"])
+    data_warnings = _data_warnings(ckpt, cfg, data)
+    for warning in data_warnings:
+        print(f"[{cfg['name']}] WARNING: {warning}", flush=True)
 
     start = time.perf_counter()
     logits = predict_logits(model, data, np.arange(len(data)), int(cfg["eval_batch_size"]), int(cfg["num_workers"]))
     eval_rate = len(data) / max(time.perf_counter() - start, 1e-9)
 
+    n_boot, seed = int(cfg["n_boot"]), int(cfg["seed"])
     val, test = data.split_indices("val"), data.split_indices("test")
+    patients = data.index["patient_uid"].to_numpy()
     val_metrics = evaluate_tasks(data.labels[val], logits[val], task_keys)
-    test_metrics = evaluate_tasks(data.labels[test], logits[test], task_keys, with_ci=True, n_boot=int(cfg["n_boot"]), seed=int(cfg["seed"]))
+    test_metrics = evaluate_tasks(data.labels[test], logits[test], task_keys, with_ci=True, n_boot=n_boot, seed=seed, groups=patients[test])
 
     calibration, thresholds, test_at_val_thresholds = {}, {}, {}
     for t in np.flatnonzero(trained):
         key = task_keys[t]
         calibration[key] = fit_platt(data.labels[val, t], logits[val, t])
+        # None when val has too few positives or negatives: the task then has no risk bands.
         thresholds[key] = operating_thresholds(data.labels[val, t], apply_platt(logits[val, t], calibration[key]))
-        y_test = data.labels[test, t]
-        if thresholds[key] is None or not ((y_test == 1).any() and (y_test == 0).any()):
+        if thresholds[key] is None:
             continue
-        p_test = apply_platt(logits[test, t], calibration[key])
-        test_at_val_thresholds[key] = {
-            point: {
-                "sensitivity": float(np.mean(p_test[y_test == 1] >= thresholds[key][point]["threshold"])),
-                "specificity": float(np.mean(p_test[y_test == 0] < thresholds[key][point]["threshold"])),
-            }
-            for point in ("sens90", "spec90")
-        }
+        on_test = thresholds_on_split(data.labels[test, t], apply_platt(logits[test, t], calibration[key]), thresholds[key])
+        thresholds[key]["test"] = on_test
+        if on_test is not None:
+            test_at_val_thresholds[key] = {point: dict(on_test[point]) for point in OPERATING_POINTS}
+
+    probe_results = run_probes(data, logits, calibration, thresholds, trained, n_boot=n_boot, seed=seed)
 
     metrics = {
         "name": cfg["name"],
         "kind": "signal",
         "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "stores": cfg["stores"],
+        "warnings": data_warnings,  # reasons to doubt that the stores are the ones the model was trained on
         "n_ecgs": {split: int(len(data.split_indices(split))) for split in ("train", "val", "test")},
         "n_params": count_parameters(model),
-        "epochs": int(cfg["epochs"]),
+        "epochs": int(cfg["epochs"] if epochs_run is None else epochs_run),
         "best_epoch": int(ckpt["epoch"]),
         "task_keys": list(task_keys),
         "trained_mask": [bool(v) for v in trained],
         "trained_tasks": [task_keys[t] for t in np.flatnonzero(trained)],
+        "summary_rule": "mean of (mean AUROC of trained target heads, mean AUROC of trained finding heads)",
         "val_summary": summary_score(val_metrics, task_keys, trained),
         "test_summary": summary_score(test_metrics, task_keys, trained),
+        "auroc_interval": {"method": "percentile bootstrap, patients resampled", "level": 0.95, "n_boot": n_boot},
         "val": val_metrics,
         "test": test_metrics,
+        "val_by_dataset": probe_results["val_by_dataset"],
+        "test_by_dataset": probe_results["test_by_dataset"],
         "calibration": calibration,
         "thresholds": thresholds,
         "test_at_val_thresholds": test_at_val_thresholds,
+        "probes": probe_results["probes"],
         "throughput": {**train_stats, "eval_samples_per_s": eval_rate, "torch_threads": int(cfg["torch_threads"])},
     }
     (out_dir / "metrics.json").write_text(json.dumps(json_safe(metrics), indent=2, allow_nan=False) + "\n")
@@ -311,12 +426,54 @@ def final_evaluation(cfg: dict, data: CombinedData, out_dir: Path, train_stats: 
     return metrics
 
 
-def run(cfg: dict, resume: bool = False) -> dict:
-    """Train according to cfg (see DEFAULTS) and return the final metrics dict."""
+def _print_final(cfg: dict, metrics: dict, out_dir: Path) -> None:
+    print(f"[{cfg['name']}] best epoch {metrics['best_epoch']}: val summary {metrics['val_summary']:.4f}, test summary {metrics['test_summary']:.4f}")
+    for key in metrics["trained_tasks"]:
+        v, t = metrics["val"][key], metrics["test"][key]
+        fmt = lambda a: "  n/a " if a is None else f"{a:.4f}"  # noqa: E731
+        bands = "" if metrics["thresholds"][key] is not None else "  (no risk bands: too few val labels)"
+        print(f"    {key:18s} val {fmt(v['auroc'])} (n_pos {v['n_pos']:5d})  test {fmt(t['auroc'])} [{fmt(t['auroc_lo'])}, {fmt(t['auroc_hi'])}]{bands}")
+    for line in summary_lines(metrics):
+        print(f"[{cfg['name']}] {line}")
+    print(f"[{cfg['name']}] wrote {out_dir / 'metrics.json'} and {out_dir / 'teacher_logits.npz'}", flush=True)
+
+
+def _evaluate_only(cfg: dict, out_dir: Path) -> dict:
+    """--eval-only: evaluate OUT/best.pt again without training."""
+    best_path, last_path = out_dir / "best.pt", out_dir / "last.pt"
+    if not best_path.exists():
+        raise FileNotFoundError(f"--eval-only needs {best_path}. Train first, or point out_dir at a finished run.")
+    data = load_data(cfg["stores"])
+    # Training throughput and the number of epochs come from the run itself, not from cfg.
+    if last_path.exists():
+        last = load_checkpoint(last_path)
+        rates = [float(v) for v in last["extra"].get("train_rates", [])]
+        epochs_run = int(last["epoch"])
+    else:
+        rates = []
+        epochs_run = int(load_checkpoint(best_path)["config"].get("epochs", cfg["epochs"]))
+    train_stats = {"train_samples_per_s": float(np.median(rates)) if rates else None}
+    print(f"[{cfg['name']}] --eval-only: evaluating {best_path} on {len(data)} ECGs from {len(data.stores)} store(s)", flush=True)
+    metrics = final_evaluation(cfg, data, out_dir, train_stats, epochs_run=epochs_run)
+    _print_final(cfg, metrics, out_dir)
+    return metrics
+
+
+def run(cfg: dict, resume: bool = False, eval_only: bool = False) -> dict:
+    """Train according to cfg (see DEFAULTS) and return the final metrics dict.
+
+    resume:    continue from OUT/last.pt if it exists.
+    eval_only: do not train; evaluate OUT/best.pt again and rewrite metrics.json and
+               teacher_logits.npz.
+    """
+    if resume and eval_only:
+        raise ValueError("resume and eval_only cannot be combined")
     cfg = resolve_config(cfg)
     torch.set_num_threads(int(cfg["torch_threads"]))
     seed_everything(int(cfg["seed"]))
     out_dir = Path(cfg["out_dir"])
+    if eval_only:
+        return _evaluate_only(cfg, out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     data = load_data(cfg["stores"])
@@ -348,13 +505,42 @@ def run(cfg: dict, resume: bool = False) -> dict:
             raise ValueError(f"{last_path} does not belong to this model and task registry")
         if ckpt["trained_mask"] != [bool(v) for v in trainable]:
             raise ValueError(f"{last_path} was trained with a different set of trainable tasks; start a new run")
+        _check_resume(ckpt, cfg, data, last_path)
         model.load_state_dict(ckpt["model_state"])
         extra = ckpt["extra"]
         ema.load_state_dict(ckpt["ema_state"], num_updates=extra["ema_updates"])
         optimizer.load_state_dict(extra["optimizer_state"])
-        start_epoch, global_step, best_score = int(ckpt["epoch"]), int(extra["global_step"]), float(extra["best_score"])
+        start_epoch, global_step = int(ckpt["epoch"]), int(extra["global_step"])
         train_rates = [float(v) for v in extra.get("train_rates", [])]
-        print(f"[{cfg['name']}] resumed from {last_path} after epoch {start_epoch}", flush=True)
+        # best_score must be the score of the weights best.pt really holds. last.pt is written
+        # first, so a run killed between the two writes leaves a last.pt that claims a best score
+        # no file contains. Take the score from best.pt itself (minus infinity without it).
+        if best_path.exists():
+            best_score = _stored_score(load_checkpoint(best_path), task_keys, trainable)
+        last_score = _stored_score(ckpt, task_keys, trainable)
+        if last_score > best_score:
+            # last.pt is the best epoch so far and best.pt missed it: write it now.
+            save_checkpoint(
+                best_path,
+                kind="signal",
+                model_state=ckpt["model_state"],
+                ema_state=ckpt["ema_state"],
+                config=ckpt["config"],
+                task_keys=task_keys,
+                trained_mask=trainable,
+                epoch=start_epoch,
+                val_metrics=ckpt["val_metrics"],
+                extra={"val_summary": last_score},
+            )
+            best_score = last_score
+            print(f"[{cfg['name']}] best.pt was missing or older than its score in last.pt; restored it from epoch {start_epoch}", flush=True)
+        # The log line of an epoch is appended after its checkpoints. A run killed in between
+        # has the epoch in last.pt but not in log.jsonl; last.pt carries the line, write it now.
+        log_record = extra.get("log_record")
+        if log_record and int(log_record.get("epoch", -1)) == start_epoch and start_epoch not in logged_epochs(out_dir / "log.jsonl"):
+            append_jsonl(out_dir / "log.jsonl", log_record)
+            print(f"[{cfg['name']}] log.jsonl had no line for epoch {start_epoch}; wrote it from last.pt", flush=True)
+        print(f"[{cfg['name']}] resumed from {last_path} after epoch {start_epoch} (best validation summary so far {best_score:.4f})", flush=True)
     elif resume:
         print(f"[{cfg['name']}] --resume given but {last_path} does not exist, starting from scratch", flush=True)
     else:
@@ -371,6 +557,23 @@ def run(cfg: dict, resume: bool = False) -> dict:
         is_best = score > best_score
         best_score = max(best_score, score)
 
+        # The log line is built before the checkpoints and stored in last.pt, so that --resume
+        # can write it when the run is killed between the checkpoint and the append below.
+        record = json_safe(
+            {
+                "epoch": epoch,
+                "step": global_step,
+                "lr": lr,
+                "train_loss": train_loss,
+                "val_loss": _val_loss(val_logits, np.where(trainable[None, :], data.labels[val_rows], np.nan).astype(np.float32)),
+                "val_summary": score,
+                "is_best": is_best,
+                "val_auroc": {k: val_metrics[k]["auroc"] for k, m in zip(task_keys, trainable) if m},
+                "train_samples_per_s": rate,
+                "train_seconds": eval_start - epoch_start,
+                "eval_seconds": time.perf_counter() - eval_start,
+            }
+        )
         save_kwargs = dict(
             kind="signal",
             model_state=model.state_dict(),
@@ -385,26 +588,13 @@ def run(cfg: dict, resume: bool = False) -> dict:
             "optimizer_state": optimizer.state_dict(),
             "global_step": global_step,
             "ema_updates": ema.num_updates,
-            "best_score": best_score,
+            "best_score": best_score,  # informational; --resume reads the score from best.pt
             "train_rates": train_rates,
+            "log_record": record,
         }
         save_checkpoint(last_path, **save_kwargs, extra=resume_state)
         if is_best:
             save_checkpoint(best_path, **save_kwargs, extra={"val_summary": score})
-
-        record = {
-            "epoch": epoch,
-            "step": global_step,
-            "lr": lr,
-            "train_loss": train_loss,
-            "val_loss": _val_loss(val_logits, np.where(trainable[None, :], data.labels[val_rows], np.nan).astype(np.float32)),
-            "val_summary": score,
-            "is_best": is_best,
-            "val_auroc": {k: val_metrics[k]["auroc"] for k, m in zip(task_keys, trainable) if m},
-            "train_samples_per_s": rate,
-            "train_seconds": eval_start - epoch_start,
-            "eval_seconds": time.perf_counter() - eval_start,
-        }
         append_jsonl(out_dir / "log.jsonl", record)
         print(
             f"[{cfg['name']}] epoch {epoch}/{cfg['epochs']} train_loss {train_loss:.4f} val_loss {record['val_loss']:.4f} "
@@ -415,12 +605,7 @@ def run(cfg: dict, resume: bool = False) -> dict:
 
     train_stats = {"train_samples_per_s": float(np.median(train_rates)) if train_rates else None}
     metrics = final_evaluation(cfg, data, out_dir, train_stats)
-    print(f"[{cfg['name']}] best epoch {metrics['best_epoch']}: val summary {metrics['val_summary']:.4f}, test summary {metrics['test_summary']:.4f}")
-    for key in metrics["trained_tasks"]:
-        v, t = metrics["val"][key], metrics["test"][key]
-        fmt = lambda a: "  n/a " if a is None else f"{a:.4f}"  # noqa: E731
-        print(f"    {key:18s} val {fmt(v['auroc'])} (n_pos {v['n_pos']:5d})  test {fmt(t['auroc'])} [{fmt(t['auroc_lo'])}, {fmt(t['auroc_hi'])}]")
-    print(f"[{cfg['name']}] wrote {out_dir / 'metrics.json'} and {out_dir / 'teacher_logits.npz'}", flush=True)
+    _print_final(cfg, metrics, out_dir)
     return metrics
 
 
@@ -428,9 +613,11 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True, type=Path, help="YAML config, for example configs/signal_teacher.yaml")
     ap.add_argument("--set", dest="overrides", nargs="*", action="extend", default=[], metavar="KEY=VALUE", help="config overrides, values parsed as YAML")
-    ap.add_argument("--resume", action="store_true", help="continue from OUT/last.pt if it exists")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--resume", action="store_true", help="continue from OUT/last.pt if it exists")
+    mode.add_argument("--eval-only", action="store_true", help="do not train: evaluate OUT/best.pt again and rewrite metrics.json and teacher_logits.npz")
     args = ap.parse_args(argv)
-    run(load_config(args.config, args.overrides), resume=args.resume)
+    run(load_config(args.config, args.overrides), resume=args.resume, eval_only=args.eval_only)
 
 
 if __name__ == "__main__":

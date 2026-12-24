@@ -1,13 +1,19 @@
 """Tests for the inference server (ecgai.serve) against a generated dummy model."""
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import io
 import json
+import re
+import struct
 import subprocess
 import sys
+import time
+import zlib
 from pathlib import Path
 
+import httpx
 import numpy as np
 import onnx
 import onnxruntime as ort
@@ -15,11 +21,12 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from ecgai.meta import ModelMeta
-from ecgai.preprocess import PreprocessSpec, preprocess_bytes
+import ecgai.serve.app as serve_app
+from ecgai.meta import SCHEMA_VERSION, ModelMeta, risk_band
+from ecgai.preprocess import BMP16_ERROR, PreprocessSpec, preprocess_bytes
 from ecgai.serve import create_app
-from ecgai.serve.app import MAX_PIXELS, MAX_UPLOAD_BYTES, fnv1a_32
-from ecgai.tasks import TASK_KEYS, get_task
+from ecgai.serve.app import BUSY_ERROR, MAX_PIXELS, MAX_UPLOAD_BYTES, NON_FINITE_ERROR, ROTATE_ERROR, fnv1a_32
+from ecgai.tasks import INPUT_CHECK_TASK, TASK_KEYS, get_task
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -77,8 +84,59 @@ def meta(model_dir) -> ModelMeta:
     return ModelMeta.load(model_dir / "model_meta.json")
 
 
-def _predict(client: TestClient, data: bytes, name: str = "ecg.png", mime: str = "image/png", debug: bool = False):
-    return client.post("/api/predict" + ("?debug=1" if debug else ""), files={"image": (name, data, mime)})
+def _predict(client: TestClient, data: bytes, name: str = "ecg.png", mime: str = "image/png", debug: bool = False, rotate=None):
+    params = {}
+    if debug:
+        params["debug"] = 1
+    if rotate is not None:
+        params["rotate"] = rotate
+    return client.post("/api/predict", params=params, files={"image": (name, data, mime)})
+
+
+def _raw_get(app, raw_path: str, method: str = "GET") -> tuple[int, bytes]:
+    """Send one request with the path exactly as given and return (status, body).
+
+    Test clients tidy a URL before sending it (they resolve "/./" and "/../" and merge slashes).
+    A real client does not have to, so the tests for odd spellings build the request by hand.
+    """
+    path = raw_path.split("?", 1)[0]
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": httpx.URL("http://x" + path).path if "%" in path else path,  # servers hand the app the decoded path
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"testserver")],
+        "client": ("127.0.0.1", 50000),
+        "server": ("testserver", 80),
+    }
+    sent: list[dict] = []
+
+    async def run() -> None:
+        answered = asyncio.Event()
+        waiting = [{"type": "http.request", "body": b"", "more_body": False}]
+
+        async def receive():
+            if waiting:
+                return waiting.pop()
+            await answered.wait()  # like a server: nothing more arrives until the client goes away
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message)
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                answered.set()
+
+        await app(scope, receive, send)
+
+    asyncio.run(run())
+    status = next(m["status"] for m in sent if m["type"] == "http.response.start")
+    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    return status, body
 
 
 # ---- dummy model ------------------------------------------------------------------------
@@ -88,17 +146,55 @@ def test_dummy_model_follows_the_contract(model_dir, meta):
     assert meta.model_name == "dummy-untrained"
     assert [t.key for t in meta.tasks] == list(TASK_KEYS)
     assert meta.spec == PreprocessSpec()  # default 320 x 448
+    assert json.loads((model_dir / "model_meta.json").read_text())["schema_version"] == SCHEMA_VERSION == 2
+    assert len(meta.tasks) == 25
     trained = [t for t in meta.tasks if t.trained]
     untrained = [t for t in meta.tasks if not t.trained]
     assert trained and untrained
     # every UI state is present
-    assert any(t.thresholds is None for t in trained)
-    assert any(t.metrics is None for t in trained)
-    assert any(t.thresholds and t.thresholds["sens90"]["threshold"] > t.thresholds["spec90"]["threshold"] for t in trained)
-    assert any(t.metrics and "auroc_lo" not in next(iter(t.metrics.values())) for t in trained)
+    shown = [t for t in trained if t.group != "aux"]
+    assert any(t.thresholds is None for t in shown)
+    assert any(t.metrics is None for t in shown)
+    assert any(t.thresholds and t.thresholds["sens90"]["threshold"] > t.thresholds["spec90"]["threshold"] for t in shown)
+    assert any(t.metrics and "auroc_lo" not in next(iter(t.metrics.values())) for t in shown)
+    assert any(t.metrics and any(m["auroc"] is None for m in t.metrics.values()) for t in shown)  # a metric that could not be computed
+    assert any(t.thresholds and t.thresholds["test"] is None for t in shown)  # validation rates only
+    assert any(t.thresholds and t.thresholds["test"] for t in shown)  # held-out test rates
+    assert any(t.thresholds and max(t.thresholds[k]["threshold"] for k in ("sens90", "spec90")) < 0.02 for t in shown)  # "high" under 2%
     assert all(t.train_sources for t in trained)
     assert {t.group for t in untrained} >= {"target", "finding"}
-    assert {d["key"] for d in meta.datasets} >= {s for t in trained for s in t.train_sources}
+    assert {d["key"] for d in meta.datasets} >= {s for t in shown for s in t.train_sources}
+    # The hidden input check head learns from generated pictures, which have no dataset card.
+    assert {t.key: t for t in meta.tasks}[INPUT_CHECK_TASK].train_sources == ["synthetic"]
+
+    # Thresholds follow the shared shape, and the band counts agree with the rates next to them.
+    for t in shown:
+        th = t.thresholds
+        if th is None:
+            continue
+        assert set(th) == {"sens90", "spec90", "n_pos", "n_neg", "bands", "test"}
+        blocks = [th] + ([th["test"]] if th["test"] else [])
+        for block in blocks:
+            bands = block["bands"]
+            assert set(bands) == {"low", "intermediate", "high"}
+            assert sum(b["n"] for b in bands.values()) == block["n_pos"] + block["n_neg"]
+            assert sum(b["n_pos"] for b in bands.values()) == block["n_pos"]
+            lo, hi = sorted(("sens90", "spec90"), key=lambda k: th[k]["threshold"])
+            # sensitivity at the lower cut = share of positives that are not in the low band
+            assert 1 - bands["low"]["n_pos"] / block["n_pos"] == pytest.approx(block[lo]["sensitivity"], abs=0.01)
+            # specificity at the upper cut = share of negatives that are not in the high band
+            high_neg = bands["high"]["n"] - bands["high"]["n_pos"]
+            assert 1 - high_neg / block["n_neg"] == pytest.approx(block[hi]["specificity"], abs=0.01)
+        assert th["sens90"]["sensitivity"] >= 0.9 and th["spec90"]["specificity"] >= 0.9
+        assert th["n_pos"] >= 20 and th["n_neg"] >= 20  # the exporter writes no thresholds below that
+
+    # The input check: a trained hidden head plus its block.
+    check = meta.input_check
+    assert check["task"] == INPUT_CHECK_TASK and 0 < check["threshold"] < 1
+    assert set(check) == {"task", "threshold", "ecg_pass_rate", "non_ecg_reject_rate", "n_ecg", "n_non_ecg"}
+    head = next(t for t in meta.tasks if t.key == INPUT_CHECK_TASK)
+    assert head.trained and head.group == "aux" and head.thresholds is None
+    assert "brightness" in meta.notes and "does not recognise ECGs" in meta.notes
 
     model = onnx.load(model_dir / "model.onnx")
     assert model.opset_import[0].version >= 17
@@ -195,6 +291,162 @@ def test_model_and_metadata_must_agree(model_dir, tmp_path):
         create_app(model_dir=tmp_path, web_dir=None)
 
 
+@pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity", "1e999"])
+def test_metadata_with_a_number_that_is_not_finite_fails_at_startup(model_dir, tmp_path, literal):
+    """NaN and Infinity are not JSON. A browser cannot read such a file, so the server must not start with it."""
+    (tmp_path / "model.onnx").write_bytes((model_dir / "model.onnx").read_bytes())
+    text = (model_dir / "model_meta.json").read_text()
+    meta = json.loads(text)
+    key = next(t["key"] for t in meta["tasks"] if t["metrics"])
+    # In a place no other check looks at (a metric), written the way json.dumps would write it.
+    task = next(t for t in meta["tasks"] if t["key"] == key)
+    condition = next(iter(task["metrics"]))
+    task["metrics"][condition]["auroc"] = "@@"
+    changed = json.dumps(meta, indent=2).replace('"@@"', literal)
+    assert literal in changed
+    (tmp_path / "model_meta.json").write_text(changed)
+    with pytest.raises(ValueError, match="every number must be finite") as err:
+        create_app(model_dir=tmp_path, web_dir=None)
+    assert "model_meta.json" in str(err.value)  # the message names the file
+    # The unchanged file is fine.
+    (tmp_path / "model_meta.json").write_text(text)
+    assert TestClient(create_app(model_dir=tmp_path, web_dir=None)).get("/api/health").status_code == 200
+
+
+def test_metadata_with_an_unknown_key_fails_at_startup_with_a_clear_error(model_dir, tmp_path):
+    (tmp_path / "model.onnx").write_bytes((model_dir / "model.onnx").read_bytes())
+    meta = json.loads((model_dir / "model_meta.json").read_text())
+    meta["tasks"][0]["threshold"] = 0.5  # a misspelt "thresholds"
+    (tmp_path / "model_meta.json").write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match=r"tasks\[0\]: unknown key 'threshold'"):
+        create_app(model_dir=tmp_path, web_dir=None)
+
+
+def test_web_directory_must_not_be_the_model_directory_or_inside_it(model_dir, tmp_path):
+    """Nothing but the two model files is served from the model directory, so such a setup could not show the app."""
+    for name in ("model.onnx", "model_meta.json"):
+        (tmp_path / name).write_bytes((model_dir / name).read_bytes())
+    (tmp_path / "index.html").write_text("<!doctype html><title>test app</title>")
+    with pytest.raises(ValueError, match="is the model directory .* or lies inside it"):
+        create_app(model_dir=tmp_path, web_dir=tmp_path)
+    inside = tmp_path / "site" / "app"
+    inside.mkdir(parents=True)
+    (inside / "index.html").write_text("<!doctype html><title>test app</title>")
+    with pytest.raises(ValueError, match="is the model directory .* or lies inside it"):
+        create_app(model_dir=tmp_path, web_dir=inside)
+    # The same folder under another spelling, and through a link.
+    with pytest.raises(ValueError, match="lies inside it"):
+        create_app(model_dir=tmp_path, web_dir=tmp_path / "site" / ".." / "site" / "app")
+    try:
+        (tmp_path.parent / f"{tmp_path.name}-link").symlink_to(inside, target_is_directory=True)
+    except OSError:
+        pass  # this file system does not allow links
+    else:
+        with pytest.raises(ValueError, match="lies inside it"):
+            create_app(model_dir=tmp_path, web_dir=tmp_path.parent / f"{tmp_path.name}-link")
+    # The usual layout, with the model directory inside the web directory, still works, and so
+    # do two folders side by side.
+    web = tmp_path / "web"
+    (web / "model").mkdir(parents=True)
+    (web / "index.html").write_text("<!doctype html><title>test app</title>")
+    for name in ("model.onnx", "model_meta.json"):
+        (web / "model" / name).write_bytes((model_dir / name).read_bytes())
+    assert TestClient(create_app(model_dir=web / "model", web_dir=web)).get("/").status_code == 200
+    other = tmp_path.parent / f"{tmp_path.name}-web"
+    other.mkdir()
+    (other / "index.html").write_text("<!doctype html><title>test app</title>")
+    assert TestClient(create_app(model_dir=tmp_path, web_dir=other)).get("/").status_code == 200
+
+
+def test_model_directory_inside_the_web_directory_is_not_served_by_other_spellings(model_dir, tmp_path):
+    """web/model sits inside the served folder. Only /model/<two names> may reach it, however the path is spelled."""
+    web = tmp_path / "web"
+    (web / "model" / "sub").mkdir(parents=True)
+    (web / "index.html").write_text("<!doctype html><title>test app</title>")
+    (web / "app.js").write_text("export const x = 1;\n")
+    for name in ("model.onnx", "model_meta.json"):
+        (web / "model" / name).write_bytes((model_dir / name).read_bytes())
+    for name in ("checkpoint.pt", "model.onnx.data", "sub/notes.txt", "index.html"):
+        (web / "model" / name).write_bytes(b"training artifact, not for download")
+    app = create_app(model_dir=web / "model", web_dir=web)
+
+    assert _raw_get(app, "/model/model.onnx") == (200, (model_dir / "model.onnx").read_bytes())
+    assert _raw_get(app, "/model/model_meta.json")[0] == 200
+    assert _raw_get(app, "/app.js")[0] == 200  # the app itself is still served
+    assert _raw_get(app, "//app.js")[0] == 200  # an odd spelling of a public file is harmless
+    spellings = ("/model/{}", "//model/{}", "/./model/{}", "/x/../model/{}", "/%2Fmodel/{}", "/model//{}", "/model/./{}", "/%2e/model/{}", "/model%2F{}")
+    for name in ("checkpoint.pt", "model.onnx.data", "sub/notes.txt", "index.html", ""):
+        for spelling in spellings:
+            status, body = _raw_get(app, spelling.format(name))
+            assert status == 404 and b"training artifact" not in body, spelling.format(name)
+    # The two public files are not handed out through the static file path either, so there is
+    # one way to get them (the route that serves the bytes checked at startup).
+    for spelling in spellings[1:-1]:
+        for name in ("model.onnx", "model_meta.json"):
+            assert _raw_get(app, spelling.format(name))[0] == 404, spelling.format(name)
+    # "/model%2Fmodel.onnx" is the same address as "/model/model.onnx" once decoded, and gets the same bytes.
+    assert _raw_get(app, "/model%2Fmodel.onnx") == (200, (model_dir / "model.onnx").read_bytes())
+
+
+def test_model_directory_reached_through_a_link_is_not_served(model_dir, tmp_path):
+    """A link inside the web folder that points at the model folder gives nothing away."""
+    models = tmp_path / "models"
+    models.mkdir()
+    for name in ("model.onnx", "model_meta.json"):
+        (models / name).write_bytes((model_dir / name).read_bytes())
+    (models / "checkpoint.pt").write_bytes(b"training artifact, not for download")
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<!doctype html><title>test app</title>")
+    try:
+        (web / "files").symlink_to(models, target_is_directory=True)
+    except OSError:
+        pytest.skip("this file system does not allow links")
+    app = create_app(model_dir=models, web_dir=web)
+    assert _raw_get(app, "/model/model.onnx")[0] == 200
+    for path in ("/files/checkpoint.pt", "/files/model.onnx", "//files/checkpoint.pt"):
+        status, body = _raw_get(app, path)
+        assert status == 404 and b"training artifact" not in body, path
+
+
+def test_model_files_come_from_the_bytes_checked_at_startup(model_dir, tmp_path):
+    """Replacing the files on disk while the server runs must not give the browser a mixed pair."""
+    for name in ("model.onnx", "model_meta.json"):
+        (tmp_path / name).write_bytes((model_dir / name).read_bytes())
+    onnx_bytes = (tmp_path / "model.onnx").read_bytes()
+    meta_bytes = (tmp_path / "model_meta.json").read_bytes()
+    c = TestClient(create_app(model_dir=tmp_path, web_dir=None))
+
+    # A new export lands in the folder (here: fewer tasks and other bytes) while the server keeps running.
+    changed = json.loads(meta_bytes)
+    changed["model_name"] = "newer-export"
+    changed["tasks"] = changed["tasks"][:-1]
+    (tmp_path / "model_meta.json").write_text(json.dumps(changed))
+    (tmp_path / "model.onnx").write_bytes(b"not the model that was loaded")
+
+    r = c.get("/model/model.onnx")
+    assert r.status_code == 200 and r.content == onnx_bytes
+    assert r.headers["content-type"] == "application/octet-stream" and int(r.headers["content-length"]) == len(onnx_bytes)
+    m = c.get("/model/model_meta.json")
+    assert m.status_code == 200 and m.content == meta_bytes and m.headers["content-type"].startswith("application/json")
+    assert c.get("/api/meta").json() == json.loads(meta_bytes)
+    assert c.get("/api/health").json()["model"] == "dummy-untrained"
+    assert _predict(c, _encode(Image.fromarray(_ecg_like()), "PNG")).status_code == 200
+
+    # The page revalidates with the ETag; unchanged bytes are not sent again.
+    etag = r.headers["etag"]
+    assert etag and etag != m.headers["etag"]
+    assert c.get("/model/model.onnx", headers={"If-None-Match": etag}).status_code == 304
+    assert c.get("/model/model.onnx", headers={"If-None-Match": '"something-else"'}).status_code == 200
+    head = c.head("/model/model.onnx")
+    assert head.status_code == 200 and head.content == b"" and int(head.headers["content-length"]) == len(onnx_bytes)
+    assert c.post("/model/model.onnx").status_code == 405
+
+    # A restart picks up the new files, and refuses this broken pair.
+    with pytest.raises(Exception):
+        create_app(model_dir=tmp_path, web_dir=None)
+
+
 def test_only_the_two_model_files_are_served(model_dir, tmp_path):
     for name in ("model.onnx", "model_meta.json"):
         (tmp_path / name).write_bytes((model_dir / name).read_bytes())
@@ -223,7 +475,8 @@ def test_predict_png_matches_direct_inference(client, meta, model_dir):
     x = preprocess_bytes(data, meta.spec)
     session = ort.InferenceSession(str(model_dir / "model.onnx"), providers=["CPUExecutionProvider"])
     logits = session.run(None, {"image": x})[0][0]
-    assert body == json.loads(json.dumps(meta.predict_response(logits)))
+    assert body == json.loads(json.dumps(meta.predict_response(logits, blank=False)))
+    assert debug["rotate"] == 0
     np.testing.assert_allclose(debug["logits"], logits, rtol=0, atol=1e-6)
     assert debug["input_shape"] == [1, 1, 320, 448]
     assert debug["input_mean"] == pytest.approx(float(x.astype(np.float64).mean()), abs=1e-12)
@@ -234,7 +487,8 @@ def test_predict_png_matches_direct_inference(client, meta, model_dir):
 
 def test_predict_response_shape(client, meta):
     body = _predict(client, _encode(Image.fromarray(_ecg_like()), "PNG")).json()
-    assert set(body) == {"model", "predictions", "unavailable", "disclaimer"}  # no debug unless asked
+    assert list(body) == ["model", "input", "predictions", "unavailable", "disclaimer"]  # no debug unless asked
+    assert set(body["input"]) == {"blank", "ecg_page", "ecg_page_probability", "usable"}
     assert body["model"]["name"] == "dummy-untrained"
     assert body["disclaimer"] == meta.disclaimer
     shown = [p["key"] for p in body["predictions"]]
@@ -242,10 +496,99 @@ def test_predict_response_shape(client, meta):
     assert shown == [t.key for t in meta.tasks if t.trained and t.group != "aux"]
     assert missing == [t.key for t in meta.tasks if not t.trained and t.group != "aux"]
     assert not any(get_task(k).group == "aux" for k in shown + missing)
+    assert INPUT_CHECK_TASK not in shown + missing  # the hidden input check head is never listed
     for p in body["predictions"]:
         assert 0.0 <= p["probability"] <= 1.0
         assert p["band"] in (None, "low", "intermediate", "high")
         assert (p["band"] is None) == (p["thresholds"] is None)
+        assert p["band"] == risk_band(p["probability"], p["thresholds"])
+
+
+def _dark_picture(width: int = 640, height: int = 480) -> np.ndarray:
+    """RGB uint8: a dark picture with plenty of contrast. Not blank, and nothing like a bright ECG page."""
+    yy, xx = np.mgrid[0:height, 0:width]
+    gray = (40 + 60 * ((xx // 40 + yy // 40) % 2) + 30 * (xx / width)).astype(np.uint8)
+    return np.dstack([gray, gray, gray])
+
+
+def test_input_object_for_a_usable_a_blank_and_a_rejected_image(client, meta):
+    """The placeholder model lets every state of the input check be reached (its page check is a brightness rule)."""
+    threshold = meta.input_check["threshold"]
+
+    usable = _predict(client, _encode(Image.fromarray(_ecg_like()), "PNG")).json()["input"]
+    assert usable["blank"] is False and usable["ecg_page"] is True and usable["usable"] is True
+    assert usable["ecg_page_probability"] >= threshold
+
+    blank = _predict(client, _encode(Image.new("RGB", (800, 600), (252, 252, 250)), "PNG")).json()
+    assert blank["input"]["blank"] is True and blank["input"]["usable"] is False
+    assert len(blank["predictions"]) > 0  # still listed; the client must look at "usable"
+
+    rejected = _predict(client, _encode(Image.fromarray(_dark_picture()), "PNG")).json()["input"]
+    assert rejected["blank"] is False and rejected["ecg_page"] is False and rejected["usable"] is False
+    assert rejected["ecg_page_probability"] < threshold
+
+    # A dark page with no contrast is both: blank, and rejected by the page check.
+    both = _predict(client, _encode(Image.new("L", (300, 200), 30), "PNG")).json()["input"]
+    assert both["blank"] is True and both["ecg_page"] is False and both["usable"] is False
+
+
+def test_rotate_parameter_turns_the_image_clockwise(client):
+    upright = Image.fromarray(_ecg_like(400, 300))
+    data = _encode(upright, "PNG")
+    plain = _predict(client, data, debug=True).json()["debug"]
+    assert _predict(client, data, debug=True, rotate=0).json()["debug"]["input_hash"] == plain["input_hash"]
+    for degrees in (90, 180, 270):
+        turned = _encode(upright.rotate(-degrees, expand=True), "PNG")  # PIL turns counter-clockwise, so minus is clockwise
+        expected = _predict(client, turned, debug=True).json()["debug"]
+        got = _predict(client, data, debug=True, rotate=degrees).json()["debug"]
+        assert got["rotate"] == degrees and got["input_hash"] == expected["input_hash"] and got["logits"] == expected["logits"]
+        assert got["input_hash"] != plain["input_hash"]
+    # A sideways photo is repaired by turning it back.
+    sideways = _encode(upright.rotate(90, expand=True), "PNG")
+    assert _predict(client, sideways, debug=True, rotate=90).json()["debug"]["input_hash"] == plain["input_hash"]
+    for bad in (45, 360, -90, 1):
+        r = _predict(client, data, rotate=bad)
+        assert r.status_code == 400 and r.json()["detail"] == "rotate must be 0, 90, 180 or 270."
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["rotate=abc", "rotate=", "rotate", "rotate=sideways", "rotate=90.0", "rotate=9e1", "rotate=+90", "rotate=%2090", "rotate=090", "rotate=-0", "rotate=450", "rotate=91",
+     "rotate=true", "rotate=null", "rotate=90,180", "rotate=90&rotate=90", "rotate=0&rotate=180", "rotate=%EF%BC%99%EF%BC%90"],
+)
+def test_rotate_values_other_than_the_four_are_answered_with_400(client, query):
+    """Anything that is not exactly 0, 90, 180 or 270 gets the documented error text, never a 422 or a guess."""
+    assert ROTATE_ERROR == "rotate must be 0, 90, 180 or 270."
+    data = _encode(Image.fromarray(_ecg_like(64, 48)), "PNG")
+    r = client.post(f"/api/predict?{query}", files={"image": ("ecg.png", data, "image/png")})
+    assert r.status_code == 400 and r.json() == {"detail": ROTATE_ERROR}, query
+    # Also together with debug, and without any upload at all: the parameter is checked first.
+    r = client.post(f"/api/predict?debug=1&{query}", files={"image": ("ecg.png", data, "image/png")})
+    assert r.status_code == 400 and r.json() == {"detail": ROTATE_ERROR}, query
+    assert client.post(f"/api/predict?{query}").json() == {"detail": ROTATE_ERROR}
+
+
+@pytest.mark.parametrize("query,degrees", [("", 0), ("rotate=0", 0), ("rotate=90", 90), ("rotate=180", 180), ("rotate=270", 270), ("debug=1&rotate=270", 270)])
+def test_the_four_rotate_values_are_accepted_as_written(client, query, degrees):
+    data = _encode(Image.fromarray(_ecg_like(64, 48)), "PNG")
+    r = client.post(f"/api/predict?debug=1&{query}", files={"image": ("ecg.png", data, "image/png")})
+    assert r.status_code == 200 and r.json()["debug"]["rotate"] == degrees
+
+
+def test_non_finite_model_output_is_an_error_for_the_whole_image(model_dir, tmp_path):
+    """One NaN logit fails the request with a fixed message (the browser app uses the same words)."""
+    model = onnx.load(model_dir / "model.onnx")
+    bias = next(t for t in model.graph.initializer if t.name == "head.bias")
+    values = onnx.numpy_helper.to_array(bias).copy()
+    values[0] = np.nan
+    bias.CopyFrom(onnx.numpy_helper.from_array(values, "head.bias"))
+    onnx.save(model, tmp_path / "model.onnx")
+    (tmp_path / "model_meta.json").write_bytes((model_dir / "model_meta.json").read_bytes())
+    c = TestClient(create_app(model_dir=tmp_path, web_dir=None))
+    r = _predict(c, _encode(Image.fromarray(_ecg_like()), "PNG"))
+    assert r.status_code == 500 and r.json() == {"detail": NON_FINITE_ERROR}
+    assert NON_FINITE_ERROR == "The model returned a non-finite output for this image."
+    assert f'"{NON_FINITE_ERROR}"' in (ROOT / "web" / "app.js").read_text()  # same words on both sides
 
 
 def test_predict_jpeg(client, meta):
@@ -300,6 +643,88 @@ def test_exif_orientation_is_applied(client):
     a = _predict(client, _encode(stored, "PNG", exif=exif), debug=True).json()["debug"]
     b = _predict(client, _encode(upright, "PNG"), debug=True).json()["debug"]
     assert a["input_hash"] == b["input_hash"]
+    # EXIF inside WebP is not applied (the browser does not apply it either): the image stays as stored.
+    webp = _predict(client, _encode(stored, "WEBP", lossless=True, exif=exif), "ecg.webp", "image/webp", debug=True).json()["debug"]
+    as_stored = _predict(client, _encode(stored, "PNG"), debug=True).json()["debug"]
+    assert webp["input_hash"] == as_stored["input_hash"] != a["input_hash"]
+
+
+def _png_chunk(tag: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+
+def _tiff_orientation(value: int, kind: int = 3, count: int = 1) -> bytes:
+    """A TIFF block with one orientation entry. The valid form is kind 3 (SHORT) with count 1."""
+    packed = struct.pack("<HH", value, 0) if kind == 3 else struct.pack("<I", value)
+    return b"II*\x00" + struct.pack("<IH", 8, 1) + struct.pack("<HHI", 0x0112, kind, count) + packed + struct.pack("<I", 0)
+
+
+def test_exif_orientation_in_an_unusual_form_is_read_like_a_browser_reads_it(client):
+    """Off-spec EXIF: the server must turn the picture exactly when Chromium does (the page checks its side)."""
+    upright = Image.fromarray(_ecg_like(400, 300))
+    stored = upright.rotate(90, expand=True)
+    hash_of = lambda data, name="ecg.png", mime="image/png": _predict(client, data, name, mime, debug=True).json()["debug"]["input_hash"]  # noqa: E731
+    turned, as_stored = hash_of(_encode(upright, "PNG")), hash_of(_encode(stored, "PNG"))
+    assert turned != as_stored
+
+    def png_with(*tiff_blocks: bytes) -> bytes:
+        plain = _encode(stored, "PNG")
+        return plain[:33] + b"".join(_png_chunk(b"eXIf", block) for block in tiff_blocks) + plain[33:]  # right behind IHDR
+
+    assert hash_of(png_with(_tiff_orientation(6))) == turned  # the valid form
+    assert hash_of(png_with(_tiff_orientation(6, kind=4))) == as_stored  # type LONG: ignored
+    assert hash_of(png_with(_tiff_orientation(6, count=2))) == as_stored  # two values: ignored
+    assert hash_of(png_with(_tiff_orientation(6), _tiff_orientation(3))) == turned  # two eXIf chunks: the first one counts
+    assert hash_of(png_with(_tiff_orientation(1), _tiff_orientation(6))) == as_stored
+    assert hash_of(png_with(b"", _tiff_orientation(6))) == as_stored  # also when the first one is empty
+
+    def jpeg_with(*tiff_blocks: bytes) -> bytes:
+        plain = _encode(stored, "JPEG", quality=95)
+        segments = b"".join(b"\xff\xe1" + struct.pack(">H", len(block) + 8) + b"Exif\x00\x00" + block for block in tiff_blocks)
+        return plain[:2] + segments + plain[2:]
+
+    jpeg_turned = hash_of(_encode(upright, "JPEG", quality=95), "e.jpg", "image/jpeg")
+    jpeg_stored = hash_of(jpeg_with(), "e.jpg", "image/jpeg")
+    got = hash_of(jpeg_with(_tiff_orientation(6)), "e.jpg", "image/jpeg")
+    assert got != jpeg_stored  # turned (the JPEG of the turned picture is another file, so no exact hash to compare with)
+    assert hash_of(jpeg_with(_tiff_orientation(6, kind=4)), "e.jpg", "image/jpeg") == jpeg_stored
+    assert hash_of(jpeg_with(_tiff_orientation(6, count=2)), "e.jpg", "image/jpeg") == jpeg_stored
+    assert hash_of(jpeg_with(_tiff_orientation(6), _tiff_orientation(3)), "e.jpg", "image/jpeg") == got  # the first Exif segment counts
+    assert jpeg_turned != jpeg_stored
+
+
+def _bmp16(rgb: np.ndarray) -> bytes:
+    """A 16-bit BMP (5 bits per channel), written by hand: Pillow reads this format but does not write it."""
+    h, w = rgb.shape[:2]
+    r, g, b = (rgb[..., i].astype(np.uint16) >> 3 for i in range(3))
+    pixels = ((r << 10) | (g << 5) | b).astype("<u2")
+    row_bytes = (w * 2 + 3) // 4 * 4
+    rows = b"".join(pixels[y].tobytes().ljust(row_bytes, b"\x00") for y in range(h - 1, -1, -1))
+    return struct.pack("<2sIHHI", b"BM", 54 + len(rows), 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, w, h, 1, 16, 0, len(rows), 2835, 2835, 0, 0) + rows
+
+
+def test_16_bit_bmp_is_refused_with_a_clear_message(client):
+    """Decoders widen 5-bit channels to 8 bits in different ways, so the page and the server would not agree."""
+    rgb = _ecg_like(320, 240)
+    data = _bmp16(rgb)
+    with Image.open(io.BytesIO(data)) as img:  # a real BMP that Pillow can read
+        assert img.format == "BMP" and img.size == (320, 240)
+    r = _predict(client, data, "ecg.bmp", "image/bmp")
+    assert r.status_code == 400 and r.json() == {"detail": BMP16_ERROR}
+    assert "16 bits per pixel" in BMP16_ERROR and "PNG" in BMP16_ERROR
+    assert f'"{BMP16_ERROR}"' in (ROOT / "web" / "preprocess.js").read_text()  # same words on both sides
+    # The usual 24-bit BMP is accepted.
+    assert _predict(client, _encode(Image.fromarray(rgb), "BMP"), "ecg.bmp", "image/bmp").status_code == 200
+
+
+def test_16_bit_gray_png_is_not_read_as_a_white_page(client):
+    """A 16-bit grayscale PNG once decoded to pure white (every sample above 255 was clipped)."""
+    gray8 = np.asarray(Image.fromarray(_ecg_like(400, 300)).convert("L"))
+    gray16 = gray8.astype(np.uint16) * 257  # the same picture with 16 bits per sample
+    sixteen = _predict(client, _encode(Image.fromarray(gray16), "PNG"), debug=True).json()
+    eight = _predict(client, _encode(Image.fromarray(gray8), "PNG"), debug=True).json()
+    assert sixteen["debug"]["input_hash"] == eight["debug"]["input_hash"]
+    assert sixteen["input"]["blank"] is False
 
 
 def test_grayscale_and_tiny_images(client):
@@ -409,7 +834,230 @@ def test_uploads_are_not_written_to_disk(client, monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+# ---- load limits ------------------------------------------------------------------------
+
+
+def _many_uploads(app, count: int, data: bytes) -> list[int]:
+    """Send `count` uploads at the same time and return their status codes."""
+
+    async def run() -> list[int]:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
+            answers = await asyncio.gather(*(c.post("/api/predict", files={"image": ("ecg.png", data, "image/png")}) for _ in range(count)))
+        return [a.status_code for a in answers]
+
+    return asyncio.run(run())
+
+
+def test_number_of_buffered_uploads_is_bounded(model_dir, monkeypatch):
+    """No more than MAX_BUFFERED_UPLOADS request bodies are read into memory at the same time."""
+    assert serve_app.MAX_BUFFERED_UPLOADS >= serve_app.MAX_CONCURRENT_PREDICTIONS
+    monkeypatch.setattr(serve_app, "MAX_BUFFERED_UPLOADS", 2)
+    monkeypatch.setattr(serve_app, "UPLOAD_SLOT_WAIT_S", 120.0)  # here every client waits for its turn
+    active = {"now": 0, "peak": 0}
+    original = serve_app.read_upload
+
+    async def counting_read_upload(request):
+        active["now"] += 1
+        active["peak"] = max(active["peak"], active["now"])
+        try:
+            await asyncio.sleep(0.05)  # a slow client: the body takes a while to arrive
+            return await original(request)
+        finally:
+            active["now"] -= 1
+
+    monkeypatch.setattr(serve_app, "read_upload", counting_read_upload)
+    app = create_app(model_dir=model_dir, web_dir=None)
+    data = _encode(Image.fromarray(_ecg_like(64, 48)), "PNG")
+    assert _many_uploads(app, 7, data) == [200] * 7
+    assert active["peak"] == 2  # seven clients sent at once, two bodies were being read at any time
+
+
+def test_slow_upload_times_out(model_dir, monkeypatch):
+    """A client that holds a buffer slot without sending its body is cut off."""
+    monkeypatch.setattr(serve_app, "UPLOAD_READ_TIMEOUT_S", 0.05)
+    original = serve_app.read_upload
+
+    async def stalled_read_upload(request):
+        await asyncio.sleep(1.0)
+        return await original(request)
+
+    monkeypatch.setattr(serve_app, "read_upload", stalled_read_upload)
+    app = create_app(model_dir=model_dir, web_dir=None)
+    assert _many_uploads(app, 1, _encode(Image.fromarray(_ecg_like(64, 48)), "PNG")) == [408]
+
+
+def _multipart(data: bytes, boundary: str = "testboundary") -> tuple[bytes, list[tuple[bytes, bytes]]]:
+    """A multipart body with one file field "image", and the request headers that go with it."""
+    head = f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="ecg.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
+    body = head + data + f"\r\n--{boundary}--\r\n".encode()
+    headers = [(b"host", b"testserver"), (b"content-type", f"multipart/form-data; boundary={boundary}".encode()), (b"content-length", str(len(body)).encode())]
+    return body, headers
+
+
+def _with_stalled_uploads(app, stalled: int, data: bytes, normal: int = 1) -> dict:
+    """One run of _stalled_scenario in an event loop of its own."""
+    return asyncio.run(asyncio.wait_for(_stalled_scenario(app, stalled, data, normal), timeout=60))
+
+
+async def _stalled_scenario(app, stalled: int, data: bytes, normal: int = 1) -> dict:
+    """Start `stalled` uploads that send half their body and then nothing, then send `normal` complete uploads at once.
+
+    Returns the answers to the normal uploads ("answers": a list of dicts with "status",
+    "retry_after", "detail" and "seconds"; the first one is also at the top level), what
+    became of the stalled ones ("stalled": a list of (status, seconds)), and the status of one
+    more normal upload sent after the stalled ones were cut off ("afterwards").
+    """
+    body, headers = _multipart(data)
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+        "path": "/api/predict", "raw_path": b"/api/predict", "query_string": b"", "root_path": "",
+        "headers": headers, "client": ("127.0.0.1", 50000), "server": ("testserver", 80),
+    }  # fmt: skip
+
+    waiting: set[int] = set()
+
+    async def stalled_client(number: int) -> tuple[int, float]:
+        sent: list[dict] = []
+        answered = asyncio.Event()
+        first = [{"type": "http.request", "body": body[: len(body) // 2], "more_body": True}]
+        started = time.monotonic()
+
+        async def receive():
+            if first:
+                return first.pop()
+            waiting.add(number)  # the server now waits for the rest of the body, which never comes
+            await answered.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message)
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                answered.set()
+
+        await app(dict(scope), receive, send)
+        return next(m["status"] for m in sent if m["type"] == "http.response.start"), time.monotonic() - started
+
+    clients = [asyncio.create_task(stalled_client(i)) for i in range(stalled)]
+    while len(waiting) < stalled:
+        await asyncio.sleep(0.01)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as c:
+
+        async def normal_client() -> dict:
+            started = time.monotonic()
+            answer = await c.post("/api/predict", files={"image": ("ecg.png", data, "image/png")})
+            return {
+                "status": answer.status_code,
+                "retry_after": answer.headers.get("retry-after"),
+                "detail": answer.json().get("detail"),
+                "seconds": time.monotonic() - started,
+            }
+
+        answers = await asyncio.gather(*(normal_client() for _ in range(normal)))
+        ended = await asyncio.gather(*clients)
+        afterwards = await c.post("/api/predict", files={"image": ("ecg.png", data, "image/png")})
+    return {**answers[0], "answers": answers, "stalled": ended, "afterwards": afterwards.status_code}
+
+
+def test_stalled_uploads_do_not_block_other_requests(model_dir, monkeypatch):
+    """Eight clients stop sending in the middle of their upload and so hold every buffer slot.
+
+    Another request must still get an answer quickly: 503 with Retry-After, not a wait until the
+    stalled uploads are given up. The stalled ones are cut off after the idle limit (408), and
+    then the server works as before.
+    """
+    assert serve_app.MAX_BUFFERED_UPLOADS == 8
+    assert serve_app.UPLOAD_SLOT_WAIT_S <= 5 and serve_app.UPLOAD_IDLE_TIMEOUT_S <= 15  # the real limits are short
+    monkeypatch.setattr(serve_app, "UPLOAD_SLOT_WAIT_S", 0.2)
+    monkeypatch.setattr(serve_app, "UPLOAD_IDLE_TIMEOUT_S", 3.0)
+    app = create_app(model_dir=model_dir, web_dir=None)
+    data = _encode(Image.fromarray(_ecg_like(64, 48)), "PNG")
+    got = _with_stalled_uploads(app, 8, data)
+    assert got["status"] == 503 and got["detail"] == BUSY_ERROR
+    assert got["retry_after"] == str(serve_app.UPLOAD_RETRY_AFTER_S) and int(got["retry_after"]) >= 1
+    # Answered after the short wait for a slot, well before the stalled uploads were given up.
+    assert got["seconds"] < 2.0, f"the request waited {got['seconds']:.2f} s behind the stalled uploads"
+    assert [status for status, _ in got["stalled"]] == [408] * 8
+    assert all(2.5 < seconds < 20 for _, seconds in got["stalled"]), got["stalled"]  # cut off by the idle limit of 3 s
+    assert got["afterwards"] == 200  # the slots are free again
+
+
+def test_requests_turned_away_as_busy_do_not_use_up_upload_slots(model_dir, monkeypatch):
+    """Many requests give up waiting at the same time. Afterwards all eight slots must still exist."""
+    monkeypatch.setattr(serve_app, "UPLOAD_SLOT_WAIT_S", 0.2)
+    monkeypatch.setattr(serve_app, "UPLOAD_IDLE_TIMEOUT_S", 1.5)
+    app = create_app(model_dir=model_dir, web_dir=None)
+    data = _encode(Image.fromarray(_ecg_like(64, 48)), "PNG")
+
+    async def phases() -> list[dict]:  # one event loop for all three, as in a running server
+        return [await _stalled_scenario(app, 8, data, normal=12), await _stalled_scenario(app, 8, data), await _stalled_scenario(app, 7, data)]
+
+    got, again, last = asyncio.run(asyncio.wait_for(phases(), timeout=90))
+    assert [a["status"] for a in got["answers"]] == [503] * 12
+    assert all(a["retry_after"] == str(serve_app.UPLOAD_RETRY_AFTER_S) and a["detail"] == BUSY_ERROR for a in got["answers"])
+    assert [status for status, _ in got["stalled"]] == [408] * 8 and got["afterwards"] == 200
+    # Eight uploads can be held again (the helper waits until all eight are being read), and a
+    # ninth is turned away: no slot was lost and none was added.
+    assert again["status"] == 503 and [status for status, _ in again["stalled"]] == [408] * 8
+    # With seven held, the eighth slot serves a normal request.
+    assert last["status"] == 200 and last["afterwards"] == 200
+
+
+def test_a_free_upload_slot_is_used_at_once_while_other_uploads_stall(model_dir, monkeypatch):
+    """Seven stalled uploads leave one slot: a normal request is answered with 200 without waiting for them."""
+    monkeypatch.setattr(serve_app, "UPLOAD_SLOT_WAIT_S", 0.2)
+    monkeypatch.setattr(serve_app, "UPLOAD_IDLE_TIMEOUT_S", 3.0)
+    app = create_app(model_dir=model_dir, web_dir=None)
+    got = _with_stalled_uploads(app, 7, _encode(Image.fromarray(_ecg_like(64, 48)), "PNG"))
+    assert got["status"] == 200 and got["retry_after"] is None
+    assert got["seconds"] < 2.0
+    assert [status for status, _ in got["stalled"]] == [408] * 7 and got["afterwards"] == 200
+
+
+def test_upload_that_trickles_in_is_not_cut_off_by_the_idle_limit(model_dir, monkeypatch):
+    """The idle limit is per chunk: a slow but steady upload gets through, and the total limit still holds."""
+    monkeypatch.setattr(serve_app, "UPLOAD_IDLE_TIMEOUT_S", 0.5)
+    app = create_app(model_dir=model_dir, web_dir=None)
+    data = _encode(Image.fromarray(_ecg_like(64, 48)), "PNG")
+    body, headers = _multipart(data)
+
+    def slow_upload(pause: float) -> int:
+        async def chunks():
+            step = max(1, len(body) // 8)
+            for i in range(0, len(body), step):
+                await asyncio.sleep(pause)  # every pause is shorter than the idle limit, the sum is longer
+                yield body[i : i + step]
+
+        async def run() -> int:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as c:
+                r = await c.post("/api/predict", content=chunks(), headers={"content-type": headers[1][1].decode()})
+            return r.status_code
+
+        return asyncio.run(run())
+
+    assert slow_upload(0.12) == 200  # about 1 s in total, twice the idle limit
+    monkeypatch.setattr(serve_app, "UPLOAD_READ_TIMEOUT_S", 0.4)
+    assert slow_upload(0.12) == 408  # the limit for the whole body
+
+
 # ---- deployment -------------------------------------------------------------------------
+
+
+def test_dockerfile_copies_every_file_the_page_loads():
+    """The image copies the app file by file, so a new script must be added to the Dockerfile too."""
+    web = ROOT / "web"
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    copied = set(re.findall(r"web/([\w.\-]+)", " ".join(line for line in dockerfile.splitlines() if line.startswith("COPY web/"))))
+    needed = set(re.findall(r'(?:src|href)="([\w.\-]+)"', (web / "index.html").read_text())) | {"index.html"}
+    queue = [name for name in needed if name.endswith(".js")]
+    while queue:  # follow the imports of the scripts, as the browser does
+        for imported in re.findall(r'(?:from|import)\s*\(?\s*"\./([\w.\-]+)"', (web / queue.pop()).read_text()):
+            if imported not in needed:
+                needed.add(imported)
+                queue.append(imported)
+    assert {"app.js", "meta.js", "preprocess.js", "format.js", "startup-check.js", "styles.css"} <= needed
+    assert needed <= copied, f"not copied into the image: {sorted(needed - copied)}"
+    assert all((web / name).is_file() for name in needed)
 
 
 def test_server_imports_without_training_dependencies():

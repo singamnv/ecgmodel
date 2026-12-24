@@ -1,22 +1,66 @@
 # Image model baseline sized for a 4-core CPU without a GPU: ConvNeXt-Atto on 320 x 448 gray images
-# rendered on the fly from PTB-XL.
+# rendered on the fly from all three signal stores (PTB-XL, Chongqing, MIMIC-IV-ECG), with
+# distillation from the 1D signal teacher.
 #
+# Run all commands from the repository root. Give the run the machine to itself.
+#
+# Before:  .venv/bin/python scripts/overfit_check.py --config configs/image_baseline_cpu.yaml
+#            (2 minutes; must end with RESULT: PASS, see the script)
 # Run:     .venv/bin/python -m ecgai.train.train_image --config configs/image_baseline_cpu.yaml
-# Resume:  add --resume (continues exactly from OUT/last.pt, also after a kill in mid-epoch)
+# Resume:  the same command with --resume added. Use it after ANY stop. It continues exactly from
+#          OUT/last.pt, also after a kill in the middle of an epoch. A start without --resume in a
+#          folder that already holds a run is refused (--overwrite deletes the old run on purpose).
 # Watch:   tail -f runs/image_baseline_cpu/train.log
-# Then:    .venv/bin/python -m ecgai.train.evaluate --checkpoint runs/image_baseline_cpu/best.pt --split test --profiles clean eval_photo --out runs/image_baseline_cpu/metrics_test.json
-#          .venv/bin/python -m ecgai.train.export --checkpoint runs/image_baseline_cpu/best.pt --out web/model
+# Compare: .venv/bin/python -m ecgai.train.evaluate --checkpoint runs/image_baseline_cpu/best.pt --split val --out runs/image_baseline_cpu/metrics_val.json
+#            (validation split, three renderings; do not look at the test split to choose settings)
+# Export:  .venv/bin/python -m ecgai.train.export --checkpoint runs/image_baseline_cpu/best.pt --out runs/image_baseline_cpu/export --n-boot 1000
+#            (once, without --limit; about 45 minutes, an estimate from 22 images per second). Read runs/image_baseline_cpu/export/export_report.json and
+#            the warnings the command prints, then copy BOTH files together:
+#          cp runs/image_baseline_cpu/export/model.onnx runs/image_baseline_cpu/export/model_meta.json web/model/
 # Override any key with --set key=value (values are parsed as YAML), for example
-#          --set max_steps=60 limit_val=256 out_dir=runs/image_smoke
+#          --set max_steps=20 limit_val=128 save_every=10 log_every=5 name=rehearsal out_dir=/tmp/rehearsal
 # All keys and their defaults are listed in ecgai/train/train_image.py (DEFAULTS); unknown keys are rejected.
+#
+# What the log must say in the first minute (stop and fix the setup if one line differs):
+#   70036 ECGs from 3 store(s): train 52236, val 3000 of 8818 used for validation
+#   teacher logits runs/signal_teacher/teacher_logits.npz: distilling 19 tasks, 100.0% of all ECGs have teacher predictions
+#   kd_home_only: omi is distilled only on ECGs of chongqing ...
+#   schedule: 750 steps per epoch x batch 32, 6000 steps in total, 400 warmup steps, peak lr 2.00e-04
+#   trainable tasks (20): ...
+#   share of draws per dataset: chongqing 33.3%, mimic_iv_ecg 33.3%, ptbxl 33.3%
+#
+# Stop rule. Every "epoch N done" line shows the validation AUROC of omi, af_risk_1y, af_risk_5y
+# and aux_ecg_page; log.jsonl has all heads.
+#   After epoch 1: aux_ecg_page must be above 0.9 (telling an ECG page from other images is easy).
+#   After epoch 2: at least two of afib_flutter, lbbb, rbbb, paced must be above 0.65, and the
+#                  running train loss must be below its value at step 20 (the loss of a model that
+#                  ignores the image).
+# If a condition fails, stop the run and start again with --set lr=1.0e-4 under another name.
+# Yardstick: the signal teacher reaches validation AUROC 0.90 for omi and 0.80 for the two AF risk
+# heads from the waveform. The image model should come close on clean pages, not beat it.
+#
+# From the start of the run until after the export, do not change ecgai/tasks.py, ecgai/render,
+# ecgai/preprocess.py or data/processed: the checkpoint, the evaluation images and the labels
+# depend on them.
+#
+# Time. Training runs at about 12 images per second on this machine with nothing else running
+# (measured in rehearsals of 20 to 30 steps with rendering in 2 workers; the model alone does 18
+# per second). 8 x 24,000 = 192,000 images then take about 4.5 hours, plus 2 to 3 minutes of
+# validation per epoch: plan for 5 hours. Next to a second multi-threaded job the rate falls
+# below 5 images per second.
+# Whether this schedule reaches a useful model is not known before the run; the stop rule above
+# bounds the loss of time to the first two epochs (about 70 minutes).
 
 name: image_baseline_cpu
 out_dir: null             # null means runs/<name>
 
 # Signal stores to train on (see ecgai/core.py). Every store contributes labels only for the tasks
-# it has y_<task> columns for; the others are masked in the loss.
+# it has y_<task> columns for; the others are masked in the loss. All three are needed: OMI labels
+# exist only in chongqing, AF risk labels only in mimic_iv_ecg.
 stores:
   - data/processed/ptbxl
+  - data/processed/chongqing
+  - data/processed/mimic_iv_ecg
 
 # ---- model (ecgai/models/image_model.py) -----------------------------------------------------
 backbone: convnext_atto   # any timm backbone; tested: convnext_atto/pico/nano/tiny, efficientnet_b0/b3, resnet18
@@ -26,16 +70,24 @@ height: 320               # model input size in pixels; pages are letterboxed in
 width: 448                #   A full 3x4 page gets about 1.6 px per mm of paper at this size.
 drop_rate: 0.1            # dropout on the pooled features before the task heads
 drop_path_rate: 0.0       # stochastic depth inside the backbone
+channels_last: false      # true: NHWC memory layout for model and images. A speed setting only; no gain measured on this CPU.
+bf16: false               # true: bfloat16 autocast for the training steps on CPU (needs a CPU with AVX512-BF16
+                          #   or AMX to be fast). The loss, validation, evaluation and export stay float32.
+                          #   Ignored on CUDA, which always uses float16 autocast.
 
 # ---- schedule --------------------------------------------------------------------------------
 # An epoch is samples_per_epoch weighted draws (with replacement), not a pass over the data.
-# 12 x 16000 = 192,000 rendered images in 6,000 optimizer steps.
-epochs: 12
-samples_per_epoch: 16000  # null means one draw per train ECG
+# 8 x 24000 = 192,000 rendered images in 6,000 optimizer steps. Fewer, longer epochs than before
+# (12 x 16000): the same number of images with 8 validations instead of 12.
+epochs: 8
+samples_per_epoch: 24000  # null means one draw per train ECG
 batch_size: 32
-lr: 5.0e-4                # peak AdamW learning rate: linear warmup per step, then cosine decay to zero
+lr: 2.0e-4                # peak AdamW learning rate: linear warmup per step, then cosine decay to zero.
+                          #   scripts/overfit_check.py: this value fits 48 fixed pages even without warmup,
+                          #   3e-4 and 5e-4 only with warmup. If the stop rule fails, use 1.0e-4.
 weight_decay: 0.05        # applied to convolution and linear weights only
-warmup_steps: 300         # never more than half of the run
+warmup_steps: 400         # never more than half of the run. Do not set this near 0: the first full-size
+                          #   AdamW steps destroy the pretrained features (the overfit check shows it).
 ema_decay: 0.998          # validation, best.pt, evaluation, and export all use the EMA weights
 grad_clip: 1.0            # max gradient norm; 0 disables clipping
 max_steps: null           # smoke tests: the whole run (schedule included) is at most this many steps
@@ -44,14 +96,28 @@ max_steps: null           # smoke tests: the whole run (schedule included) is at
 # With a teacher file the loss is  masked BCE + kd_weight * BCE against the teacher's probabilities
 # for the tasks both models train. The teacher sees the waveform, so it also supplies a target
 # where the page hides detail. null trains on labels only.
-teacher_logits: null      # for example runs/signal_teacher/teacher_logits.npz
+teacher_logits: runs/signal_teacher/teacher_logits.npz
 kd_weight: 1.0
 kd_temperature: 1.0       # both logits are divided by this before the sigmoid
+kd_labeled_weight: 0.5    # weight of the teacher term where a hard label exists. The teacher was fitted on
+                          # those labels (its train AUROC for omi is 0.07 above validation), so its output
+                          # there partly repeats the label. 0 distills only where the label is missing.
+teacher_min_coverage: 0.99  # stop when a dataset has a smaller share of ECGs with teacher predictions
+kd_home_only: [omi]       # distill these tasks only on ECGs of the datasets that have positive train labels
+                          # for them (for omi: chongqing). The teacher's OMI head separates PTB-XL
+                          # negatives from Chongqing negatives (probe in runs/signal_teacher/metrics.json),
+                          # so its output on other datasets may say "which hospital", not "which diagnosis".
+                          # The hard labels are not changed. [] distills every task on every ECG.
 
 # ---- data ------------------------------------------------------------------------------------
 train_profile: train      # render profile of training images (ecgai/render): layouts, styles, photo effects
 val_profile: clean        # per-epoch validation and model selection use fixed clean pages of the val split
-limit_val: null           # use only this many val ECGs per epoch (a fixed random subset); null uses all
+limit_val: 3000           # use about this many of the 8818 val ECGs per epoch (a fixed subset); null uses all
+val_keep_positives: true  # the subset keeps EVERY val ECG that is positive for a clinical target (omi, AF
+                          # risk) and fills up with a random sample of the rest. The AUROC of a head does
+                          # not depend on the share of positives, so this is fine for choosing the best
+                          # epoch. Validation loss and AUPRC of the subset are not those of the full
+                          # split. Final metrics always use the full splits (evaluate, export).
 min_pos: 20               # a task is trained only with at least this many labeled train positives (and as
                           #   many negatives) and at least 5 of each in val
 # Sampling (ecgai/train/dataset.py, sampling_weights). Every dataset gets a share of the draws
@@ -64,10 +130,19 @@ pos_boost: 0.5
 pos_cap: 10.0
 seed: 0                   # training randomness; evaluation images never depend on it
 
+# ---- input check ---------------------------------------------------------------------------
+# Share of the training images that are NOT a full 12-lead ECG page (blank ECG paper, single
+# strips, few-lead pages, text, charts, photos; ecgai/render/negatives.py). They train the hidden
+# head aux_ecg_page, which lets the app refuse images the model was not built for; export then
+# writes the input_check block of model_meta.json. Such an image supervises no other head, so the
+# diagnosis heads see that share fewer images. 0 turns the input check off (input_check: null).
+non_ecg_share: 0.05       # 9,600 of the 192,000 images
+
 # ---- hardware and logging --------------------------------------------------------------------
 device: auto              # auto: CUDA when available (with mixed precision), else CPU
 torch_threads: 4          # CPU threads of the training process
-num_workers: 2            # processes that render and preprocess the images (about 18 ms per image each)
+num_workers: 2            # processes that render and preprocess the images. The model step is the
+                          #   bottleneck: 0 to 3 workers with 3 or 4 threads all measured 11 to 13 images/s
 eval_batch_size: 64
 log_every: 20             # progress line (loss, images per second, time left) every this many steps
 save_every: 100           # also write last.pt every this many steps inside an epoch, so a killed run

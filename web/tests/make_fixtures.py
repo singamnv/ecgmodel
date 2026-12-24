@@ -6,11 +6,36 @@ Each image is an ECG-like line drawing on a grid (synthetic beats, not patient d
 covers every branch of the preprocessing: large (area downscale), small (bilinear upscale),
 very wide and very tall (letterbox padding on each axis), transparency (RGBA with soft edges
 and a palette PNG with a transparent color), JPEG (lossy decode, plus one with an EXIF
-rotation), and the other accepted containers (WebP, GIF, BMP). Output is deterministic.
+rotation), and the other accepted containers (WebP, GIF, BMP).
+
+It also holds the cases where decoders are known to disagree unless both sides follow the
+contract in ecgai/preprocess.py:
+  - 16-bit samples (gray16.png) and PNG color keys at several bit depths (gray16_key.png,
+    gray4_key.png, rgb_key.png, rgb16_key.png). In the 16-bit key files a dark block uses a
+    sample value that differs from the key only in its low byte, so it must stay visible.
+  - orientation metadata: EXIF in a PNG is applied (exif6.png), EXIF in a WebP (exif6.webp)
+    and orientation stored only in XMP (xmp6.jpg) are ignored, so those two stay sideways.
+  - EXIF blocks that do not follow the standard, where Pillow's own reader and browsers
+    disagree: the orientation written with type LONG (exif_long.jpg) or with two values
+    (exif_count2.jpg) is ignored, so both stay sideways; of two eXIf chunks in a PNG the first
+    one counts (exif_two.png holds 6 and then 3, and comes out upright).
+  - bmp16.bmp, a BMP with 16 bits per pixel. Both sides refuse this format, so it is not in
+    the list of images that must give the same result.
+  - blank.png (an empty page) and not_ecg.png (a dark picture that is not an ECG) for the
+    input check.
+  - dark_screen.png, a monitor screenshot with thin blue traces on black. After the downscale
+    the traces are only a few gray levels brighter than the screen, so the blank rule applies.
+    dark_screen_crop.png (a tighter crop of the same picture) and dark_screen_bright.png (the
+    same traces in a bright color) pass the rule, as the note on the page promises.
+
+Output is deterministic for a given Pillow and zlib version.
 """
 from __future__ import annotations
 
 import argparse
+import io
+import struct
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -100,6 +125,153 @@ def _shade(img: Image.Image, seed: int) -> Image.Image:
     return Image.fromarray(a.clip(0, 255).astype(np.uint8), "RGB")
 
 
+def _chunk(tag: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+
+def raw_png(samples: np.ndarray, bit_depth: int, color_key=None) -> bytes:
+    """Write a gray or RGB PNG by hand, so the bit depth and the color key are exactly as wanted.
+
+    samples: [H, W] gray or [H, W, 3] RGB, integers that fit the bit depth (4, 8 or 16).
+    color_key: None, one gray sample, or three RGB samples marked transparent (tRNS chunk).
+    Pillow cannot write 16-bit RGB, and it does not let the caller choose the stored depth.
+    """
+    h, w = samples.shape[:2]
+    color_type = 2 if samples.ndim == 3 else 0
+    if bit_depth == 16:
+        rows = [samples[y].astype(">u2").tobytes() for y in range(h)]
+    elif bit_depth == 8:
+        rows = [samples[y].astype(np.uint8).tobytes() for y in range(h)]
+    elif bit_depth == 4 and color_type == 0:
+        padded = np.pad(samples.astype(np.uint8), ((0, 0), (0, w % 2)))
+        rows = [((padded[y, 0::2] << 4) | padded[y, 1::2]).tobytes() for y in range(h)]
+    else:
+        raise ValueError(f"unsupported bit depth {bit_depth}")
+    body = _chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, bit_depth, color_type, 0, 0, 0))
+    if color_key is not None:
+        key = [color_key] if color_type == 0 else list(color_key)
+        body += _chunk(b"tRNS", struct.pack(f">{len(key)}H", *key))
+    raw = b"".join(b"\x00" + row for row in rows)
+    return b"\x89PNG\r\n\x1a\n" + body + _chunk(b"IDAT", zlib.compress(raw, 9)) + _chunk(b"IEND", b"")
+
+
+def _low_bytes(h: int, w: int) -> np.ndarray:
+    """A fixed pattern [h, w] of low bytes 0..255, so 16-bit samples are not just copies of 8-bit ones."""
+    yy, xx = np.mgrid[0:h, 0:w]
+    return ((xx * 7 + yy * 13) % 256).astype(np.uint16)
+
+
+def _key_fixtures() -> dict[str, bytes]:
+    """PNG files with 16-bit samples and with color keys, written by hand."""
+    files: dict[str, bytes] = {}
+    page = np.asarray(draw_ecg(900, 640, seed=11))  # white background, pink grid, dark trace
+    gray = np.asarray(Image.fromarray(page).convert("L"))
+    background = gray == 255
+    h, w = gray.shape
+    block = np.zeros((h, w), bool)
+    block[20:60, 20:120] = True  # a rectangle that must stay dark: its samples are one step away from the key
+
+    # 16-bit gray without a key: the high byte is the picture, the low byte is a pattern.
+    files["gray16.png"] = raw_png((gray.astype(np.uint16) << 8) | _low_bytes(h, w), 16)
+
+    # 16-bit gray with a key: the background equals the key (turns white), the block is key + 1 (stays dark).
+    key16 = 0x5060
+    g16 = (gray.astype(np.uint16) << 8) | _low_bytes(h, w)
+    g16[g16 == key16] += 1  # no accidental matches in the drawing
+    g16[background] = key16
+    g16[block] = key16 + 1
+    files["gray16_key.png"] = raw_png(g16, 16, color_key=key16)
+
+    # 4-bit gray with a key: Pillow reports this key unscaled (9) while the pixels are scaled (153).
+    g4 = (gray >> 4).astype(np.uint8)
+    g4[g4 == 9] = 8
+    g4[background] = 9
+    files["gray4_key.png"] = raw_png(g4, 4, color_key=9)
+
+    # 8-bit RGB with a key: the green background turns white.
+    rgb = page.copy()
+    rgb[background] = (0, 255, 0)
+    files["rgb_key.png"] = raw_png(rgb, 8, color_key=(0, 255, 0))
+
+    # 16-bit RGB with a key, and a block that differs from the key in one low byte only.
+    key_rgb = (0x2040, 0x6080, 0xA0C0)
+    low = _low_bytes(h, w)
+    rgb16 = (page.astype(np.uint16) << 8) | low[..., None]
+    rgb16[(rgb16 == np.array(key_rgb, np.uint16)).all(axis=-1)] += 1
+    rgb16[background] = key_rgb
+    rgb16[block] = (key_rgb[0] + 1, key_rgb[1], key_rgb[2])
+    files["rgb16_key.png"] = raw_png(rgb16, 16, color_key=key_rgb)
+    return files
+
+
+XMP_ORIENTATION_6 = (
+    b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+    b'<rdf:Description xmlns:tiff="http://ns.adobe.com/tiff/1.0/" tiff:Orientation="6"/></rdf:RDF></x:xmpmeta>'
+)
+
+
+def dark_screen(width: int, height: int, color: tuple, seed: int = 16) -> Image.Image:
+    """Traces one pixel wide in one color on a black screen, like a screenshot of a monitor."""
+    rng = np.random.default_rng(seed)
+    img = Image.new("RGB", (width, height), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+    rows = 4
+    row_h = height / rows
+    for r in range(rows):
+        base = row_h * (r + 0.6)
+        y = _trace(width, beats=10.0, rng=rng)
+        d.line([(i, base - row_h * 0.33 * v) for i, v in enumerate(y)], fill=color, width=1)
+    return img
+
+
+def tiff_orientation(value: int, kind: int = 3, count: int = 1) -> bytes:
+    """A TIFF block (little-endian) with one orientation entry. The standard form is kind 3 (SHORT), count 1."""
+    packed = struct.pack("<HH", value, 0) if kind == 3 else struct.pack("<I", value)
+    return b"II*\x00" + struct.pack("<IH", 8, 1) + struct.pack("<HHI", 0x0112, kind, count) + packed + struct.pack("<I", 0)
+
+
+def jpeg_bytes(img: Image.Image, *tiff_blocks: bytes, **kwargs) -> bytes:
+    """`img` as JPEG, with one Exif segment per TIFF block right behind the start marker."""
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", **kwargs)
+    data = buf.getvalue()
+    segments = b"".join(b"\xff\xe1" + struct.pack(">H", len(block) + 8) + b"Exif\x00\x00" + block for block in tiff_blocks)
+    return data[:2] + segments + data[2:]
+
+
+def png_bytes(img: Image.Image, *tiff_blocks: bytes, **kwargs) -> bytes:
+    """`img` as PNG, with one eXIf chunk per TIFF block right behind the header chunk."""
+    buf = io.BytesIO()
+    img.save(buf, "PNG", **kwargs)
+    data = buf.getvalue()
+    header_end = 8 + 12 + 13  # signature, then the IHDR chunk with its 13 data bytes
+    assert data[12:16] == b"IHDR"
+    return data[:header_end] + b"".join(_chunk(b"eXIf", block) for block in tiff_blocks) + data[header_end:]
+
+
+def bmp16_bytes(img: Image.Image) -> bytes:
+    """`img` as a BMP with 16 bits per pixel (5 bits per channel). Pillow reads this format but does not write it."""
+    rgb = np.asarray(img.convert("RGB"))
+    h, w = rgb.shape[:2]
+    r, g, b = (rgb[..., i].astype(np.uint16) >> 3 for i in range(3))
+    pixels = ((r << 10) | (g << 5) | b).astype("<u2")
+    row_bytes = (w * 2 + 3) // 4 * 4
+    rows = b"".join(pixels[y].tobytes().ljust(row_bytes, b"\x00") for y in range(h - 1, -1, -1))  # stored bottom row first
+    header = struct.pack("<2sIHHI", b"BM", 54 + len(rows), 0, 0, 54)
+    return header + struct.pack("<IiiHHIIiiII", 40, w, h, 1, 16, 0, len(rows), 2835, 2835, 0, 0) + rows
+
+
+def _not_ecg(width: int = 640, height: int = 480, seed: int = 12) -> Image.Image:
+    """A dark picture with plenty of contrast and no ECG in it (mean gray level about 80)."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:height, 0:width]
+    hills = 70 + 45 * np.sin(xx / 37.0) * np.cos(yy / 53.0) + 30 * (yy / height)
+    tiles = 25 * (((xx // 64) + (yy // 64)) % 2)
+    picture = hills + tiles + rng.normal(0, 4.0, (height, width))
+    rgb = np.stack([picture * 0.9, picture, picture * 1.1], axis=-1)
+    return Image.fromarray(rgb.clip(0, 255).astype(np.uint8), "RGB")
+
+
 def make_fixtures(out: Path) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
@@ -129,8 +301,37 @@ def make_fixtures(out: Path) -> list[Path]:
     save("lossy.webp", _shade(base, seed=9), quality=80)
     save("screen.gif", base.quantize(colors=64, dither=Image.Dither.NONE))
     save("screen.bmp", draw_ecg(640, 480, seed=10))
-    # An empty page: the app must warn that the input looks blank.
+    # An empty page: the app must say that the input looks blank and show no numbers.
     save("blank.png", Image.new("RGB", (800, 600), (252, 252, 250)))
+
+    # 16-bit samples and color keys (see the module docstring).
+    for name, data in _key_fixtures().items():
+        (out / name).write_bytes(data)
+        written.append(out / name)
+    # Orientation metadata. Each of the three is stored sideways with "orientation 6".
+    sideways = draw_ecg(1200, 900, seed=13).rotate(90, expand=True)
+    save("exif6.png", sideways, exif=exif, optimize=True)  # EXIF in a PNG: applied, comes out upright
+    save("exif6.webp", sideways, lossless=True, exif=exif)  # EXIF in a WebP: ignored, stays sideways
+    save("xmp6.jpg", sideways, quality=90, subsampling="4:4:4", xmp=XMP_ORIENTATION_6)  # XMP only: ignored
+    # A picture that is not an ECG, for the input check of the placeholder model.
+    save("not_ecg.png", _not_ecg(), optimize=True)
+
+    def write(name: str, data: bytes) -> None:
+        (out / name).write_bytes(data)
+        written.append(out / name)
+
+    # EXIF blocks that do not follow the standard (see the module docstring). Stored sideways.
+    sideways = draw_ecg(1200, 900, seed=14).rotate(90, expand=True)
+    write("exif_long.jpg", jpeg_bytes(sideways, tiff_orientation(6, kind=4), quality=90, subsampling="4:4:4"))  # type LONG: ignored
+    write("exif_count2.jpg", jpeg_bytes(sideways, tiff_orientation(6, count=2), quality=90, subsampling="4:4:4"))  # two values: ignored
+    write("exif_two.png", png_bytes(sideways, tiff_orientation(6), tiff_orientation(3), optimize=True))  # the first chunk counts: upright
+    # 16 bits per pixel: refused by the page and by the server.
+    write("bmp16.bmp", bmp16_bytes(draw_ecg(640, 480, seed=15)))
+    # Very low contrast after the downscale (blank rule), and two ways to get past it.
+    screen = dark_screen(1920, 1080, (0, 0, 255))
+    save("dark_screen.png", screen, optimize=True)
+    save("dark_screen_crop.png", screen.crop((0, 0, 560, 400)), optimize=True)
+    save("dark_screen_bright.png", dark_screen(1920, 1080, (0, 255, 0)), optimize=True)
     return written
 
 

@@ -5,14 +5,29 @@
  * (web/tests/preprocess_parity.mjs and web/tests/e2e.mjs).
  *
  * Pipeline (the "preprocess contract"):
- *   1. Decode to RGBA bytes at native size, EXIF orientation applied, no color management.
- *      Transparent pixels are composited on white with the same integer formula as
- *      PIL.Image.alpha_composite.
+ *   1. Decode to RGBA bytes at native size, no color management. 16-bit samples keep their
+ *      high byte. Transparent pixels (alpha channel, palette transparency, PNG color key) are
+ *      composited on white with the same integer formula as PIL.Image.alpha_composite.
+ *      Orientation metadata: only EXIF orientation is applied, and only for JPEG (Exif APP1
+ *      segment) and PNG (eXIf chunk before the image data). EXIF inside WebP and orientation
+ *      stored only in XMP are ignored. Chromium's decoder follows exactly this rule, and
+ *      ecgai/preprocess.py spells it out in full (which segment, which TIFF entries). Where a
+ *      browser does not apply EXIF orientation at all, this file applies it by hand with the
+ *      same rule (jpegExifOrientation, pngExifOrientation, tiffOrientation).
+ *      16-bit BMP files are refused (BMP16_ERROR): decoders widen their 5 and 6 bit channels
+ *      to 8 bits in different ways.
+ *   1b. Optional rotation chosen by the user: 0, 90, 180 or 270 degrees clockwise.
  *   2. gray = (R * 4899 + G * 9617 + B * 1868 + 8192) >> 14
  *   3. Letterbox to (height, width): area averaging for downscale (cv2.INTER_AREA), bilinear
  *      with half-pixel centers for upscale (cv2.INTER_LINEAR), both reimplemented by hand so
  *      the result does not depend on the browser's canvas scaler.
  *   4. (gray / 255 - mean) / std into a Float32Array laid out [1, 1, height, width].
+ *
+ * Blank rule (isBlank), on the picture inside the letterbox, all integers:
+ *      hist[g] = number of pixels with gray level g;  tail = floor(pixels / 1000)
+ *      lo = smallest g with hist[0] + ... + hist[g] > tail
+ *      hi = largest g with hist[g] + ... + hist[255] > tail
+ *      blank = (hi - lo) < 16
  *
  * Everything above "Browser decode" is pure typed-array code with no DOM access, so it can be
  * imported and tested in Node.
@@ -23,21 +38,29 @@ export const DEFAULT_SPEC = Object.freeze({ height: 320, width: 448, mean: 0.449
 /** Same cap as the Python server (ecgai/serve/app.py MAX_PIXELS). */
 export const MAX_PIXELS = 60_000_000;
 
+/** Blank rule constants, the same two numbers as in ecgai/preprocess.py. */
+export const BLANK_TAIL_DIVISOR = 1000;
+export const BLANK_MAX_SPREAD = 16;
+
+/** Rotations the user may ask for, in degrees clockwise (ecgai.preprocess.ROTATIONS). */
+export const ROTATIONS = [0, 90, 180, 270];
+
 const fround = Math.fround;
 
-/** Validate a meta.preprocess object and return a plain spec. Mirrors PreprocessSpec.from_dict. */
+/**
+ * Turn a meta.preprocess object into a plain spec. Mirrors PreprocessSpec.from_dict.
+ * The full check of the block is checkPreprocess in meta.js (run by validateMeta); this
+ * function only refuses what it cannot use: every value must be a number (null, a string or
+ * a missing value does not count as 0), sizes must be whole numbers of 1 or more, std above 0.
+ */
 export function specFromDict(d) {
-  if (Number(d.channels ?? 1) !== 1) {
+  if (d === null || typeof d !== "object") throw new Error("invalid preprocess spec in model metadata");
+  if ((d.channels ?? 1) !== 1) {
     throw new Error("only single-channel (grayscale) preprocessing is supported");
   }
-  const spec = {
-    height: Math.trunc(Number(d.height)),
-    width: Math.trunc(Number(d.width)),
-    mean: Number(d.mean),
-    std: Number(d.std),
-    pad_value: Math.trunc(Number(d.pad_value ?? 255)),
-  };
-  if (!(spec.height > 0 && spec.width > 0 && Number.isFinite(spec.mean) && spec.std > 0)) {
+  const spec = { height: d.height, width: d.width, mean: d.mean, std: d.std, pad_value: d.pad_value ?? 255 };
+  const numbers = Object.values(spec).every((v) => typeof v === "number" && Number.isFinite(v));
+  if (!(numbers && Number.isInteger(spec.height) && Number.isInteger(spec.width) && spec.height > 0 && spec.width > 0 && spec.std > 0 && Number.isInteger(spec.pad_value))) {
     throw new Error("invalid preprocess spec in model metadata");
   }
   return spec;
@@ -403,10 +426,38 @@ export function fnv1a(bytes) {
 }
 
 /**
+ * The blank rule of the contract (see the top of this file). Mirrors ecgai.preprocess.is_blank.
+ * True for a blank page, a failed capture, or a picture with almost no contrast.
+ *
+ * @param {Uint8Array} gray  the letterboxed model input, box.width * box.height gray bytes
+ * @param {{width: number, left: number, top: number, newWidth: number, newHeight: number}} box
+ *        where the picture sits inside the canvas (the object letterbox() returns)
+ */
+export function isBlank(gray, box) {
+  const hist = new Uint32Array(256);
+  for (let y = box.top; y < box.top + box.newHeight; y++) {
+    const row = y * box.width;
+    for (let x = box.left; x < box.left + box.newWidth; x++) hist[gray[row + x]]++;
+  }
+  const tail = Math.floor((box.newWidth * box.newHeight) / BLANK_TAIL_DIVISOR);
+  let lo = 0;
+  let hi = 255;
+  for (let seen = 0; lo < 255; lo++) {
+    seen += hist[lo];
+    if (seen > tail) break;
+  }
+  for (let seen = 0; hi > 0; hi--) {
+    seen += hist[hi];
+    if (seen > tail) break;
+  }
+  return hi - lo < BLANK_MAX_SPREAD;
+}
+
+/**
  * Gray image of any size to the model input.
  *
  * @returns {{tensor: Float32Array, gray: Uint8Array, shape: number[], checksum: number,
- *            mean: number, hash: string, box: object}}
+ *            mean: number, hash: string, box: object, blank: boolean}}
  */
 export function preprocessGray(gray, w, h, spec = DEFAULT_SPEC) {
   const box = letterbox(gray, w, h, spec);
@@ -420,6 +471,7 @@ export function preprocessGray(gray, w, h, spec = DEFAULT_SPEC) {
     mean: stats.mean,
     hash: fnv1a(box.data),
     box,
+    blank: isBlank(box.data, box),
   };
 }
 
@@ -428,41 +480,132 @@ export function preprocessGray(gray, w, h, spec = DEFAULT_SPEC) {
 // ---------------------------------------------------------------------------------------
 
 /**
- * EXIF orientation (1..8) of a JPEG, or 1 when absent or unreadable.
- * @param {Uint8Array} bytes  the first part of the file (64 KiB is plenty)
+ * Orientation from the image directory at `offset` of a TIFF block, or null.
+ * @param {DataView} view  the TIFF block
+ * @param {boolean} little  byte order
+ * @param {number} offset  where the directory starts
+ * @param {boolean} root  true for the first directory (IFD0), false for the Exif sub-directory
+ */
+const EXIF_MAX_ENTRIES = 1024; // directory entries read per TIFF block; the same number in ecgai/preprocess.py
+
+function ifdOrientation(view, little, offset, root, budget) {
+  const size = view.byteLength;
+  if (offset + 2 > size) return null;
+  // Only entries that are complete are read.
+  const count = Math.min(view.getUint16(offset, little), Math.floor((size - offset - 2) / 12));
+  for (let i = 0; i < count; i++) {
+    // budget.left: entries that may still be read in this block (EXIF_MAX_ENTRIES in total, as in
+    // ecgai/preprocess.py). Without it a crafted file whose entries all point back to their own
+    // directory costs entries squared.
+    if (budget.left <= 0) return null;
+    budget.left -= 1;
+    const entry = offset + 2 + 12 * i;
+    const tag = view.getUint16(entry, little);
+    const type = view.getUint16(entry + 2, little);
+    const n = view.getUint32(entry + 4, little);
+    if (tag === 0x0112 && type === 3 && n === 1) {
+      // Orientation: type SHORT, one value, 1 to 8. Anything else is skipped.
+      const value = view.getUint16(entry + 8, little);
+      if (value >= 1 && value <= 8) return value;
+    } else if (tag === 0x8769 && type === 4 && n === 1 && root) {
+      // Pointer to the Exif sub-directory: searched at this point, one level only.
+      const found = ifdOrientation(view, little, view.getUint32(entry + 8, little), false, budget);
+      if (found !== null) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * EXIF orientation (1..8) of a TIFF block (the payload of an EXIF segment), or 1 when there is
+ * none. Mirrors tiff_orientation in ecgai/preprocess.py, where the rule is written out.
+ * @param {Uint8Array} bytes  the TIFF block, starting at its "II" or "MM" header
+ */
+export function tiffOrientation(bytes) {
+  if (bytes.length < 8) return 1;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const header = view.getUint32(0);
+  let little;
+  if (header === 0x49492a00) little = true; // "II*\0"
+  else if (header === 0x4d4d002a) little = false; // "MM\0*"
+  else return 1;
+  return ifdOrientation(view, little, view.getUint32(4, little), true, { left: EXIF_MAX_ENTRIES }) ?? 1;
+}
+
+/**
+ * EXIF orientation (1..8) of a JPEG, or 1 when there is none. Mirrors jpeg_exif_orientation in
+ * ecgai/preprocess.py: the first APP1 segment in front of the image data whose content starts
+ * with "Exif" and a zero byte and is longer than 6 bytes. Orientation stored only in XMP is not
+ * read.
+ * @param {Uint8Array} bytes  the file
  */
 export function jpegExifOrientation(bytes) {
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const n = bytes.length;
+  if (n < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
   let pos = 2;
-  while (pos + 4 <= bytes.length) {
+  while (pos < n) {
     if (bytes[pos] !== 0xff) return 1;
-    const marker = bytes[pos + 1];
-    if (marker === 0xda || marker === 0xd9) return 1; // image data starts, no EXIF before it
-    const size = view.getUint16(pos + 2);
+    while (pos < n && bytes[pos] === 0xff) pos++; // a marker may be preceded by any number of 0xFF fill bytes
+    if (pos >= n) return 1;
+    const marker = bytes[pos++];
+    if (marker === 0xda || marker === 0xd9) return 1; // image data starts, or the file ends: no EXIF before the pixels
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue; // markers without a length field
+    if (pos + 2 > n) return 1;
+    const size = (bytes[pos] << 8) | bytes[pos + 1];
     if (size < 2) return 1;
-    if (marker === 0xe1 && pos + 10 <= bytes.length && view.getUint32(pos + 4) === 0x45786966 && view.getUint16(pos + 8) === 0) {
-      const tiff = pos + 10;
-      const end = Math.min(bytes.length, pos + 2 + size);
-      if (tiff + 8 > end) return 1;
-      const little = view.getUint16(tiff) === 0x4949;
-      if (!little && view.getUint16(tiff) !== 0x4d4d) return 1;
-      const ifd = tiff + view.getUint32(tiff + 4, little);
-      if (ifd + 2 > end) return 1;
-      const count = view.getUint16(ifd, little);
-      for (let i = 0; i < count; i++) {
-        const entry = ifd + 2 + i * 12;
-        if (entry + 12 > end) return 1;
-        if (view.getUint16(entry, little) === 0x0112) {
-          const value = view.getUint16(entry + 8, little);
-          return value >= 1 && value <= 8 ? value : 1;
-        }
-      }
-      return 1;
-    }
-    pos += 2 + size;
+    const start = pos + 2;
+    const end = Math.min(n, pos + size);
+    const isExif =
+      marker === 0xe1 &&
+      end - start > 6 &&
+      bytes[start] === 0x45 && // E
+      bytes[start + 1] === 0x78 && // x
+      bytes[start + 2] === 0x69 && // i
+      bytes[start + 3] === 0x66 && // f
+      bytes[start + 4] === 0;
+    if (isExif) return tiffOrientation(bytes.subarray(start + 6, end));
+    pos += size;
   }
   return 1;
+}
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/**
+ * EXIF orientation (1..8) of a PNG from its first eXIf chunk in front of the image data, or 1
+ * when there is none. Later eXIf chunks are not read. Mirrors png_exif_orientation in
+ * ecgai/preprocess.py.
+ * @param {Uint8Array} bytes  the file
+ */
+export function pngExifOrientation(bytes) {
+  const n = bytes.length;
+  if (n < 16 || PNG_SIGNATURE.some((b, i) => bytes[i] !== b)) return 1;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let pos = 8;
+  while (pos + 8 <= n) {
+    const size = view.getUint32(pos);
+    const type = view.getUint32(pos + 4);
+    if (type === 0x49444154 || type === 0x49454e44) return 1; // IDAT or IEND: no eXIf before the pixels
+    if (type === 0x65584966) return tiffOrientation(bytes.subarray(pos + 8, Math.min(n, pos + 8 + size))); // eXIf
+    pos += 12 + size;
+  }
+  return 1;
+}
+
+/** Same words as BMP16_ERROR in ecgai/preprocess.py. */
+export const BMP16_ERROR =
+  "This BMP file stores 16 bits per pixel, which is not supported. Save the image as PNG or as a 24-bit BMP and try again.";
+
+/**
+ * Bits per pixel from the header of a BMP file, or null when the bytes are not a BMP file.
+ * Mirrors bmp_bits_per_pixel in ecgai/preprocess.py.
+ * @param {Uint8Array} bytes  the first part of the file (30 bytes are enough)
+ */
+export function bmpBitsPerPixel(bytes) {
+  if (bytes.length < 30 || bytes[0] !== 0x42 || bytes[1] !== 0x4d) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // The old 12-byte header has 16-bit width and height fields, so the bit count sits earlier.
+  return view.getUint16(view.getUint32(14, true) === 12 ? 24 : 28, true);
 }
 
 /**
@@ -494,6 +637,16 @@ export function applyOrientation(gray, w, h, orientation) {
   return { gray: out, width: ow, height: oh };
 }
 
+/**
+ * Rotate a gray image clockwise by 0, 90, 180 or 270 degrees. Mirrors ecgai.preprocess.rotate_image.
+ * @returns {{gray: Uint8Array, width: number, height: number}}
+ */
+export function rotateGray(gray, w, h, degrees) {
+  if (!ROTATIONS.includes(degrees)) throw new Error(`rotation must be one of ${ROTATIONS.join(", ")}, got ${degrees}`);
+  // The same three transforms as EXIF orientations 6 (90 clockwise), 3 (180) and 8 (270 clockwise).
+  return applyOrientation(gray, w, h, { 0: 1, 90: 6, 180: 3, 270: 8 }[degrees]);
+}
+
 /** Image format from magic bytes: "png" | "jpeg" | "gif" | "bmp" | "webp" | null. */
 export function sniffFormat(bytes) {
   const b = bytes;
@@ -511,8 +664,9 @@ export function sniffFormat(bytes) {
 
 export class ImageInputError extends Error {}
 
-// Options that keep the decoded bytes untouched: EXIF orientation applied, no conversion from
-// an embedded color profile (PIL ignores profiles too), and no premultiplication at decode.
+// Options that keep the decoded bytes untouched: EXIF orientation applied (Chromium does that
+// for JPEG and PNG only, which is the contract rule), no conversion from an embedded color
+// profile (PIL ignores profiles too), and no premultiplication at decode.
 const BITMAP_OPTIONS = { imageOrientation: "from-image", premultiplyAlpha: "none", colorSpaceConversion: "none" };
 
 // 2 x 1 JPEG with EXIF orientation 6 (rotate 90 clockwise). A decoder that applies EXIF
@@ -635,6 +789,7 @@ export async function decodeImage(blob) {
       "Unsupported file type. Use a PNG, JPEG, WebP, GIF, or BMP image. For a PDF or a HEIC photo, take a screenshot of the ECG instead.",
     );
   }
+  if (format === "bmp" && bmpBitsPerPixel(head) === 16) throw new ImageInputError(BMP16_ERROR);
   const src = await loadSource(blob);
   try {
     if (!(src.width > 0 && src.height > 0)) throw new ImageInputError("The image is empty.");
@@ -648,8 +803,10 @@ export async function decodeImage(blob) {
     let width = src.width;
     let height = src.height;
     let orientation = 1;
-    if (format === "jpeg" && !(await appliesExifOrientation(src.kind))) {
-      orientation = jpegExifOrientation(head);
+    if ((format === "jpeg" || format === "png") && !(await appliesExifOrientation(src.kind))) {
+      // The whole file, like the Python side: the EXIF segment can sit behind large other segments.
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      orientation = format === "jpeg" ? jpegExifOrientation(bytes) : pngExifOrientation(bytes);
       ({ gray, width, height } = applyOrientation(gray, width, height, orientation));
     }
     return { gray, width, height, format, info: { decoder: src.kind, hadAlpha: read.sawAlpha, orientation } };
@@ -662,11 +819,14 @@ export async function decodeImage(blob) {
  * Full pipeline for the app: image file to model input.
  *
  * @param {Blob} blob
- * @param {object} spec  meta.preprocess (height, width, mean, std, pad_value)
- * @returns {Promise<object>} preprocessGray(...) plus {srcWidth, srcHeight, format, info}
+ * @param {object} spec    meta.preprocess (height, width, mean, std, pad_value)
+ * @param {number} rotate  0, 90, 180 or 270: degrees to turn the decoded image clockwise
+ * @returns {Promise<object>} preprocessGray(...) plus {srcWidth, srcHeight, format, info, rotate}.
+ *   srcWidth and srcHeight describe the decoded file, before the rotation.
  */
-export async function preprocessBlob(blob, spec = DEFAULT_SPEC) {
+export async function preprocessBlob(blob, spec = DEFAULT_SPEC, rotate = 0) {
   const decoded = await decodeImage(blob);
-  const result = preprocessGray(decoded.gray, decoded.width, decoded.height, spec);
-  return { ...result, srcWidth: decoded.width, srcHeight: decoded.height, format: decoded.format, info: decoded.info };
+  const turned = rotateGray(decoded.gray, decoded.width, decoded.height, rotate);
+  const result = preprocessGray(turned.gray, turned.width, turned.height, spec);
+  return { ...result, srcWidth: decoded.width, srcHeight: decoded.height, format: decoded.format, info: decoded.info, rotate };
 }

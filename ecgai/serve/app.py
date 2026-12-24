@@ -3,11 +3,26 @@
     GET  /api/health    {"status": "ok", "model": <model name>}
     GET  /api/meta      the content of model_meta.json
     POST /api/predict   multipart form with one file field "image"; returns
-                        ModelMeta.predict_response(logits). With ?debug=1 the response also
-                        carries "debug" (raw logits and statistics of the preprocessed input),
-                        which the browser parity test compares against its own tensor.
+                        ModelMeta.predict_response(logits, blank). The "input" object of the
+                        result says whether the image is usable (not blank, and an ECG page
+                        according to the input check); clients must read input.usable before
+                        they use any prediction.
+                        ?rotate=90|180|270 turns the decoded image clockwise first. Any
+                        other value than 0, 90, 180 or 270 is answered with 400.
+                        With ?debug=1 the response also carries "debug" (raw logits and
+                        statistics of the preprocessed input), which the browser parity test
+                        compares against its own tensor.
+                        Errors are {"detail": "<text for the user>"}: 400 for a file that is
+                        not a usable image, 413 for a file over 15 MB, 408 when the upload
+                        stops or takes too long, and 503 with a Retry-After header when the
+                        server already holds as many uploads as it allows (try again later).
     GET  /              the static web app (web/index.html and its assets)
-    GET  /model/...     model.onnx and model_meta.json for in-browser inference
+    GET  /model/...     model.onnx and model_meta.json for in-browser inference, served from
+                        the bytes that were loaded and checked at startup
+
+The model is read once, at startup. After replacing model.onnx or model_meta.json the server
+must be restarted; until then the API and the /model/ files both keep the old model, so the
+page and the API can never disagree.
 
 Runtime dependencies are deliberately small: fastapi, uvicorn, python-multipart, onnxruntime,
 numpy, pillow, opencv-python-headless. Nothing here imports torch, timm, or pandas.
@@ -18,9 +33,10 @@ Privacy: uploads are read into memory, decoded, and discarded. They are never wr
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
-import json
 import mimetypes
+import os
 import time
 import warnings
 from collections.abc import AsyncGenerator, Sequence
@@ -28,9 +44,9 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from PIL import Image
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
@@ -39,8 +55,8 @@ from starlette.requests import ClientDisconnect
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ecgai.meta import ModelMeta
-from ecgai.preprocess import preprocess_bytes
+from ecgai.meta import ModelMeta, parse_meta_json
+from ecgai.preprocess import BMP16_ERROR, ROTATIONS, UnsupportedImageError, bmp_bits_per_pixel, model_input_from_bytes
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # largest accepted image file
 _MULTIPART_OVERHEAD = 64 * 1024  # boundaries and part headers around the file
@@ -50,14 +66,39 @@ MAX_PIXELS = 60_000_000  # decompression bomb guard: width * height of the decod
 # container that many phone cameras write.
 ALLOWED_FORMATS = ("PNG", "JPEG", "WEBP", "GIF", "BMP")
 UPLOAD_FIELD = "image"
-# At most this many uploads are decoded at once. A 60 megapixel image needs several hundred
-# megabytes while it is being decoded, so unbounded concurrency could exhaust memory.
+# At most this many uploads are decoded at once. Decoding is the expensive step. Measured peak
+# memory above the idle process for one image at the MAX_PIXELS limit (Pillow 13, files of 59.3
+# megapixels): about 130 MB for a 1-bit or gray PNG (2.2 bytes per pixel), about 300 MB for an
+# RGB or RGBA PNG (5.3 bytes per pixel), and about 455 MB for an RGB JPEG with an EXIF rotation
+# (8 bytes per pixel, because the rotated copy comes on top). A 16-bit RGB PNG with a color key
+# is decoded twice and needs about 7 bytes per pixel. Two uploads at once need twice that.
+# tests/test_core.py::test_decode_memory_stays_bounded guards the bytes-per-pixel figure.
 MAX_CONCURRENT_PREDICTIONS = 2
+# At most this many request bodies are held in memory at once (being received, waiting for a
+# decode slot, or being decoded). A body is up to MAX_BODY_BYTES and is copied once while the
+# form is parsed, so the buffered uploads are bounded by about 2 * 8 * 15 MB. A further request
+# waits for a free slot before its body is read, but only for UPLOAD_SLOT_WAIT_S seconds: then
+# it is answered with 503 and a Retry-After header, so nobody waits behind uploads that hang.
+MAX_BUFFERED_UPLOADS = 8
+UPLOAD_SLOT_WAIT_S = 2.0
+UPLOAD_RETRY_AFTER_S = 5  # the Retry-After value of the 503 answer, in seconds
+# A client that holds a buffer slot must keep sending: when no data arrives for this long, the
+# upload is cut off with 408 and the slot is free again.
+UPLOAD_IDLE_TIMEOUT_S = 10.0
+# And the whole body must arrive within this time, however steadily it trickles in.
+UPLOAD_READ_TIMEOUT_S = 60.0
 
 # Paths under the web directory that are development files, not part of the served app.
 _UNSERVED_TOP_LEVEL = frozenset({"tests", "scripts", "node_modules", "package.json", "package-lock.json", "README.md"})
 # The only files served from the model directory, whatever else an export run left there.
 _MODEL_FILES = frozenset({"model.onnx", "model_meta.json"})
+
+# Messages that the browser app repeats word for word in its own mode (web/app.js).
+NON_FINITE_ERROR = "The model returned a non-finite output for this image."
+ROTATE_ERROR = "rotate must be 0, 90, 180 or 270."
+BUSY_ERROR = "The server is busy. Try again in a few seconds."
+# The rotate parameter as it must be written in the URL: exactly one of these four texts.
+_ROTATE_VALUES = {str(degrees): degrees for degrees in ROTATIONS}
 
 # The app loads only its own files: no CDN, no fonts, no third-party requests. The policy
 # enforces that in the browser, so an uploaded or pasted image cannot be sent anywhere else.
@@ -115,6 +156,7 @@ def check_image_header(data: bytes) -> tuple[int, int]:
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(data), formats=_OPEN_FORMATS) as img:
                 width, height = img.size
+                image_format = img.format
     except Image.DecompressionBombError:
         raise HTTPException(
             status_code=400, detail=f"The image has too many pixels. The limit is {MAX_PIXELS // 1_000_000} megapixels."
@@ -126,6 +168,8 @@ def check_image_header(data: bytes) -> tuple[int, int]:
         ) from None
     if width <= 0 or height <= 0:
         raise HTTPException(status_code=400, detail="The image is empty.")
+    if image_format == "BMP" and bmp_bits_per_pixel(data) == 16:
+        raise HTTPException(status_code=400, detail=BMP16_ERROR)  # the browser app refuses these too
     if width * height > MAX_PIXELS:
         raise HTTPException(
             status_code=400,
@@ -145,13 +189,24 @@ class Predictor:
                 raise FileNotFoundError(
                     f"{path} not found. Export a model, or create a placeholder with scripts/make_dummy_model.py."
                 )
-        self.meta_dict: dict = json.loads(meta_path.read_text())
-        self.meta = ModelMeta.from_dict(self.meta_dict)
+        # Both files are read once. The same bytes are checked here, used for every prediction,
+        # and served at /model/ for the browser, so the page and the API cannot disagree.
+        self.meta_bytes: bytes = meta_path.read_bytes()
+        self.onnx_bytes: bytes = onnx_path.read_bytes()
+        self.meta_etag = f'"{hashlib.sha256(self.meta_bytes).hexdigest()[:32]}"'
+        self.onnx_etag = f'"{hashlib.sha256(self.onnx_bytes).hexdigest()[:32]}"'
+        # Strict JSON and the full contract check: a file a browser could not read (NaN or
+        # Infinity as a value, for example) stops the server here, with the reason.
+        try:
+            self.meta_dict: dict = parse_meta_json(self.meta_bytes)
+            self.meta = ModelMeta.from_dict(self.meta_dict)
+        except ValueError as exc:
+            raise ValueError(f"{meta_path} cannot be used: {exc}") from exc
         self.spec = self.meta.spec
         # Load from bytes, as the browser does: the web app downloads model.onnx alone, so a model
         # that keeps its weights in a separate external data file must fail here too.
         try:
-            self.session = ort.InferenceSession(onnx_path.read_bytes(), providers=["CPUExecutionProvider"])
+            self.session = ort.InferenceSession(self.onnx_bytes, providers=["CPUExecutionProvider"])
         except Exception as exc:
             raise ValueError(
                 f"{onnx_path} could not be loaded as a single file ({str(exc)[:200]}). If it was exported with an "
@@ -175,33 +230,41 @@ class Predictor:
         (logits,) = self.session.run([self.meta.output_name], {self.meta.input_name: x})
         return np.asarray(logits, dtype=np.float32)[0]
 
-    def predict(self, data: bytes, debug: bool = False) -> dict:
-        """Encoded image bytes to the predict_response dict. Raises HTTPException on bad input."""
+    def predict(self, data: bytes, debug: bool = False, rotate: int = 0) -> dict:
+        """Encoded image bytes to the predict_response dict. Raises HTTPException on bad input.
+
+        rotate turns the decoded image clockwise by 0, 90, 180 or 270 degrees before preprocessing.
+        """
+        if rotate not in ROTATIONS:
+            raise HTTPException(status_code=400, detail=ROTATE_ERROR)
         check_image_header(data)
         t0 = time.perf_counter()
         try:
-            x = preprocess_bytes(data, self.spec)
+            prepared = model_input_from_bytes(data, self.spec, rotate)
+        except UnsupportedImageError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None  # a fixed text, no file content
         except Exception:
             # Truncated or corrupt files fail here. The message never echoes file content.
             raise HTTPException(
                 status_code=400, detail="The image could not be decoded. The file may be truncated or corrupt."
             ) from None
+        x = prepared.tensor
         t1 = time.perf_counter()
         logits = self._run(x)
         t2 = time.perf_counter()
         if not np.isfinite(logits).all():
-            raise HTTPException(status_code=500, detail="The model returned a non-finite output for this image.")
-        response = self.meta.predict_response(logits)
+            raise HTTPException(status_code=500, detail=NON_FINITE_ERROR)
+        response = self.meta.predict_response(logits, blank=prepared.blank)
         if debug:
             x64 = x.astype(np.float64)
-            # The 8-bit gray image is recovered exactly from the normalized tensor.
-            gray = np.rint((x64 * self.spec.std + self.spec.mean) * 255.0).astype(np.uint8)
             response["debug"] = {
                 "logits": [float(v) for v in logits],
                 "input_shape": [int(n) for n in x.shape],
                 "input_mean": float(x64.mean()),
                 "input_checksum": float(x64.sum()),
-                "input_hash": fnv1a_32(gray.tobytes()),
+                # Hash of the 8-bit gray picture the model saw. The page compares it with its own.
+                "input_hash": fnv1a_32(prepared.gray.tobytes()),
+                "rotate": int(rotate),
                 "timing_ms": {"preprocess": (t1 - t0) * 1000.0, "inference": (t2 - t1) * 1000.0},
             }
         return response
@@ -224,15 +287,48 @@ class _SecurityHeaders:
                 headers = MutableHeaders(scope=message)
                 for name, value in self.headers.items():
                     headers.setdefault(name, value)
-                # Always revalidate, so a newly exported model or app file is picked up at once.
+                # Always revalidate, so a changed app file (or, after a restart, a new model) is
+                # picked up at once.
                 headers.setdefault("Cache-Control", "no-cache")
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
 
 
+def _is_inside(path: str, directory: Path) -> bool:
+    """True when `path` is `directory` or lies below it.
+
+    Compares the files themselves (os.path.samefile), not their names, so a link or a file
+    system that ignores letter case cannot get around the check.
+    """
+    candidate = Path(path)
+    for p in (candidate, *candidate.parents):
+        try:
+            if os.path.samefile(p, directory):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 class _AppFiles(StaticFiles):
-    """Static files of the web app, without development files and dotfiles."""
+    """Static files of the web app, without development files, dotfiles, and the model directory.
+
+    The model directory usually sits inside the web directory (web/model). Its two public files
+    are served by the /model/ routes only. Every other way to spell a path into it, such as
+    //model/x, /./model/x, /x/../model/x or /%2Fmodel/x, reaches this class, which answers 404
+    for any file that resolves into the model directory.
+    """
+
+    def __init__(self, *, directory: Path, model_dir: Path, **kwargs) -> None:
+        super().__init__(directory=directory, **kwargs)
+        self._model_dir = model_dir
+
+    def lookup_path(self, path: str):  # type: ignore[override]
+        full_path, stat_result = super().lookup_path(path)
+        if stat_result is not None and _is_inside(full_path, self._model_dir):
+            return "", None
+        return full_path, stat_result
 
     async def get_response(self, path: str, scope: Scope):  # type: ignore[override]
         parts = Path(path).parts
@@ -241,19 +337,23 @@ class _AppFiles(StaticFiles):
         return await super().get_response(path, scope)
 
 
-class _ModelFiles(StaticFiles):
-    """model.onnx and model_meta.json, and nothing else from the model directory."""
-
-    async def get_response(self, path: str, scope: Scope):  # type: ignore[override]
-        if path not in _MODEL_FILES:
-            raise HTTPException(status_code=404)
-        return await super().get_response(path, scope)
-
-
 async def _capped_stream(request: Request, limit: int) -> AsyncGenerator[bytes, None]:
-    """Yield the request body, failing with 413 as soon as more than `limit` bytes arrive."""
+    """Yield the request body.
+
+    Fails with 413 as soon as more than `limit` bytes arrive, and with 408 when the client
+    sends nothing for UPLOAD_IDLE_TIMEOUT_S seconds (a stalled upload must not keep its slot).
+    """
     received = 0
-    async for chunk in request.stream():
+    chunks = request.stream().__aiter__()
+    while True:
+        try:
+            chunk = await asyncio.wait_for(chunks.__anext__(), timeout=UPLOAD_IDLE_TIMEOUT_S)
+        except StopAsyncIteration:
+            return
+        except asyncio.TimeoutError:
+            raise HTTPException(
+                status_code=408, detail=f"The upload stopped: no data arrived for {UPLOAD_IDLE_TIMEOUT_S:g} seconds. Try again."
+            ) from None
         received += len(chunk)
         if received > limit:
             raise HTTPException(
@@ -304,13 +404,25 @@ def create_app(
     """Build the server.
 
     model_dir     directory with model_meta.json and a single-file model.onnx (weights inside the
-                  file); these two files are also served at /model/ for the browser
-    web_dir       directory with the static web app, served at /; None serves the API only
+                  file). Both are read once, here. The same bytes are served at /model/ for
+                  the browser, so restart the server after replacing the files.
+    web_dir       directory with the static web app, served at /; None serves the API only.
+                  It may contain the model directory (web/model), but it must not be the
+                  model directory or lie inside it: ValueError.
     cors_origins  origins allowed to call the API from another site. Empty (the default) sends
                   no CORS headers, so browsers allow same-origin use only.
     """
+    if web_dir is not None and _is_inside(str(Path(web_dir).resolve()), Path(model_dir).resolve()):
+        # Nothing but model.onnx and model_meta.json is ever served from the model directory,
+        # so every file of the app would answer 404. Say so now instead.
+        raise ValueError(
+            f"The web directory ({Path(web_dir)}) is the model directory ({Path(model_dir)}) or lies inside it. "
+            "Only model.onnx and model_meta.json are served from the model directory, so the app could not be loaded. "
+            "Keep the model files in a directory of their own, for example web/model inside the web directory."
+        )
     predictor = Predictor(model_dir)
     slots = asyncio.Semaphore(MAX_CONCURRENT_PREDICTIONS)
+    upload_slots = asyncio.Semaphore(MAX_BUFFERED_UPLOADS)
     # Interactive docs are off: their pages load scripts from a CDN, which this app never does.
     app = FastAPI(title="ecgai inference server", version="0.1.0", docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
     app.state.predictor = predictor
@@ -343,16 +455,66 @@ def create_app(
             }
         },
     )
-    async def predict(request: Request, debug: int = 0) -> JSONResponse:
-        """Predict from one ECG image (PNG, JPEG, WebP, GIF, or BMP, at most 15 MB)."""
-        data = await read_upload(request)
-        async with slots:
-            result = await run_in_threadpool(predictor.predict, data, bool(debug))
+    async def predict(
+        request: Request,
+        debug: int = 0,
+        rotate: str = Query("0", description="0, 90, 180 or 270: degrees to turn the image clockwise before it is analyzed."),
+    ) -> JSONResponse:
+        """Predict from one ECG image (PNG, JPEG, WebP, GIF, or BMP, at most 15 MB).
+
+        rotate: 0, 90, 180 or 270, degrees to turn the image clockwise before it is analyzed.
+        Read "input" in the answer first: when input.usable is false the image is blank or was
+        not recognised as a 12-lead ECG page, and the predictions should not be used.
+        """
+        # The parameter is read as text, so that every value other than the four allowed ones
+        # (also "abc", "90.0", an empty value, or the parameter given twice) gets the same 400
+        # answer. This happens before the body is read.
+        given = request.query_params.getlist("rotate")
+        if not given:
+            degrees = 0
+        elif len(given) == 1:
+            degrees = _ROTATE_VALUES.get(given[0])
+        else:
+            degrees = None
+        if degrees is None:
+            raise HTTPException(status_code=400, detail=ROTATE_ERROR)
+        # The buffer slot is taken before the body is read and kept until the answer is ready,
+        # so the number of uploads held in memory is bounded. When every slot is taken (for
+        # example by uploads that hang), the request is turned away after a short wait.
+        try:
+            await asyncio.wait_for(upload_slots.acquire(), timeout=UPLOAD_SLOT_WAIT_S)
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=503, detail=BUSY_ERROR, headers={"Retry-After": str(UPLOAD_RETRY_AFTER_S)}) from None
+        try:
+            try:
+                data = await asyncio.wait_for(read_upload(request), timeout=UPLOAD_READ_TIMEOUT_S)
+            except asyncio.TimeoutError:
+                raise HTTPException(status_code=408, detail="The upload took too long.") from None
+            async with slots:
+                result = await run_in_threadpool(predictor.predict, data, bool(debug), degrees)
+        finally:
+            upload_slots.release()
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
-    app.mount("/model", _ModelFiles(directory=Path(model_dir)), name="model")
+    @app.api_route("/model/{name:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def model_file(name: str, request: Request) -> Response:
+        """model.onnx and model_meta.json from memory, and nothing else under /model/."""
+        if name not in _MODEL_FILES:
+            raise HTTPException(status_code=404)
+        body, etag, media_type = (
+            (predictor.onnx_bytes, predictor.onnx_etag, "application/octet-stream")
+            if name == "model.onnx"
+            else (predictor.meta_bytes, predictor.meta_etag, "application/json")
+        )
+        headers = {"ETag": etag, "Content-Length": str(len(body))}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag})
+        if request.method == "HEAD":
+            return Response(status_code=200, headers=headers, media_type=media_type)
+        return Response(content=body, headers=headers, media_type=media_type)
+
     if web_dir is not None:
         if not (Path(web_dir) / "index.html").is_file():
             raise FileNotFoundError(f"{Path(web_dir) / 'index.html'} not found: web_dir must contain the web app")
-        app.mount("/", _AppFiles(directory=Path(web_dir), html=True), name="web")
+        app.mount("/", _AppFiles(directory=Path(web_dir), model_dir=Path(model_dir).resolve(), html=True), name="web")
     return app

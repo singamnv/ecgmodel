@@ -5,18 +5,30 @@ Run from the repository root with the project interpreter. Two subcommands:
     .venv/bin/python web/tests/reference.py cases --out DIR [--seed 0] [--count 120]
         Random and hand-picked inputs with the Python results, read by preprocess_parity.mjs.
 
-    .venv/bin/python web/tests/reference.py gray --out DIR IMAGE [IMAGE ...]
+    .venv/bin/python web/tests/reference.py gray --out DIR [--rotate NAME ...] IMAGE [IMAGE ...]
         The letterboxed gray model input of each image file (full decode pipeline), written as
         raw uint8 [height * width] to DIR/<file name>.gray, plus DIR/decoded.json with a digest
-        of the decoded gray image at native size. Read by e2e.mjs.
+        of the decoded gray image at native size and the result of the blank rule. For the
+        files named with --rotate, also DIR/<file name>.rot90.gray, .rot180.gray and
+        .rot270.gray (the model input after a clockwise rotation). Also DIR/exif/ with the
+        hand-made EXIF files of exif_variants.py and DIR/exif_variants.json with the picture
+        Python decodes from each. Read by e2e.mjs.
+
+    .venv/bin/python web/tests/reference.py nan-model --out FILE
+        A copy of web/model/model.onnx that returns NaN for its first task, for the test of
+        the error message in e2e.mjs. This placeholder file only works with the dummy model
+        from scripts/make_dummy_model.py (it changes the tensor "head.bias").
 """
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import io
 import json
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -24,9 +36,26 @@ from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ecgai.meta import ModelMeta  # noqa: E402
-from ecgai.preprocess import PreprocessSpec, decode_image, letterbox, preprocess_bytes, to_gray, to_tensor  # noqa: E402
+import exif_variants  # noqa: E402
+from ecgai.meta import ModelMeta, risk_band, sigmoid  # noqa: E402
+from ecgai.preprocess import (  # noqa: E402
+    ROTATIONS,
+    PreprocessSpec,
+    decode_gray,
+    decode_image,
+    is_blank,
+    jpeg_exif_orientation,
+    letterbox,
+    letterbox_box,
+    model_input_from_bytes,
+    png_exif_orientation,
+    rotate_image,
+    to_gray,
+    to_tensor,
+)
+from ecgai.tasks import INPUT_CHECK_TASK  # noqa: E402
 
 # (width, height) pairs that hit every branch of the resize code for the default 448 x 320 target.
 FIXED_SIZES = [
@@ -60,6 +89,249 @@ def _content(rng: np.random.Generator, w: int, h: int, kind: int) -> np.ndarray:
     y = (h / 2 + (h / 4) * np.sin(x / max(w, 1) * 40) * (rng.random(w) > 0.02)).astype(int).clip(0, h - 1)
     img[y, x] = 0
     return img
+
+
+def _thresholds(sens90: float, spec90: float) -> dict:
+    return {
+        "sens90": {"threshold": sens90, "sensitivity": 0.9, "specificity": 0.6},
+        "spec90": {"threshold": spec90, "sensitivity": 0.7, "specificity": 0.9},
+    }
+
+
+def _band_cases() -> list[dict]:
+    """risk_band for usual, inverted, equal and tiny thresholds, at and around both cuts.
+
+    Probabilities that are not finite are written as the strings "nan", "inf" and "-inf"
+    (JSON has no such numbers); the JavaScript side turns them back.
+    """
+    cases = []
+    sets = [_thresholds(0.1, 0.4), _thresholds(0.4, 0.1), _thresholds(0.3, 0.3), _thresholds(0.00415, 0.01285), None]
+    for thresholds in sets:
+        cuts = sorted({thresholds[k]["threshold"] for k in ("sens90", "spec90")}) if thresholds else [0.5]
+        probes = [0.0, 1.0, 0.25, "nan", "inf", "-inf", None]
+        for c in cuts:
+            probes += [c, float(np.nextafter(c, 0.0)), float(np.nextafter(c, 1.0))]
+        for p in probes:
+            value = float(p) if isinstance(p, str) else p
+            cases.append({"p": p, "thresholds": thresholds, "band": risk_band(value, thresholds)})
+    return cases
+
+
+def _decode_special(value):
+    """Turn the stand-ins "__nan__", "__inf__" and "__-inf__" inside a JSON value back into numbers."""
+    if isinstance(value, dict):
+        return {k: _decode_special(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_decode_special(v) for v in value]
+    return _SPECIAL.get(value, value) if isinstance(value, str) else value
+
+
+def _malformed_band_cases() -> list[dict]:
+    """risk_band for thresholds objects that are not well formed: the answer is always null.
+
+    A threshold that is not a finite number is written as "__nan__", "__inf__" or "__-inf__";
+    the JavaScript side turns these back (the string "0.1" stays a string: it is a case too).
+    """
+    good = _thresholds(0.1, 0.4)
+    sets: list = []
+    for point in ("sens90", "spec90"):
+        for value in ("__nan__", "__inf__", "__-inf__", None, "0.1", True, [0.1], {}):
+            changed = copy.deepcopy(good)
+            changed[point]["threshold"] = value
+            sets.append(changed)
+        missing = copy.deepcopy(good)
+        del missing[point]["threshold"]
+        sets.append(missing)
+        for entry in (None, 0.1, [0.1, 0.9, 0.6], "0.1"):
+            sets.append({**good, point: entry})
+        sets.append({k: v for k, v in good.items() if k != point})
+    sets += [{}, [0.1, 0.4], "thresholds", 0.4, True]
+    cases = []
+    for thresholds in sets:
+        for p in (0.05, 0.25, 0.9, "nan"):
+            band = risk_band(float(p) if isinstance(p, str) else p, _decode_special(thresholds))
+            assert band is None, (p, thresholds, band)
+            cases.append({"p": p, "thresholds": thresholds, "band": band})
+    return cases
+
+
+_DELETE = "__delete__"
+_SPECIAL = {"__nan__": float("nan"), "__inf__": float("inf"), "__-inf__": float("-inf")}
+
+
+def _validation_cases(meta_dict: dict) -> list[dict]:
+    """Changes to the shipped metadata, with whether ModelMeta accepts the result.
+
+    Each change is {"path": [...], "value": ...}. The value "__delete__" removes the entry,
+    "__nan__" and "__inf__" stand for the numbers JSON cannot carry. web/meta.js must accept and
+    reject exactly the same files. The one check that only Python has (a task key that is not
+    in the registry) is marked "python_only": web/meta.js must accept that file.
+    A rejection must be a ValueError: any other exception fails this script.
+    """
+    tasks = meta_dict["tasks"]
+    banded = next(i for i, t in enumerate(tasks) if t["thresholds"] and t["thresholds"]["test"])
+    calibrated = next(i for i, t in enumerate(tasks) if t["trained"])
+    untrained = next(i for i, t in enumerate(tasks) if not t["trained"])
+    with_metrics = next(i for i, t in enumerate(tasks) if t["metrics"])
+    condition = next(iter(tasks[with_metrics]["metrics"]))
+    th = ["tasks", banded, "thresholds"]
+    pre = ["preprocess"]
+    python_only = [
+        (["tasks", untrained, "key"], "not_a_task"),  # a string, but not a key of ecgai.tasks
+    ]
+    changes = [
+        ([], None),  # the file as shipped
+        *python_only,
+        # Keys: unknown ones are refused, required ones must be there, the others have defaults.
+        (["extra"], 1),
+        *[([key], _DELETE) for key in ("model_name", "created_utc", "backbone", "preprocess", "tasks", "schema_version")],
+        *[([key], _DELETE) for key in ("datasets", "notes", "disclaimer", "input_name", "output_name", "input_check")],
+        (["tasks"], None),
+        (["tasks"], {"omi": 1}),
+        (["tasks"], "omi"),
+        (["tasks", 0], None),
+        (["tasks", 0], [1]),
+        (["tasks", 0], "omi"),
+        (["tasks", 0, "extra"], 1),
+        *[(["tasks", untrained, key], _DELETE) for key in ("key", "name", "group", "kind", "description")],
+        *[(["tasks", untrained, key], _DELETE) for key in ("trained", "calibration", "metrics", "thresholds", "train_sources")],
+        (["tasks", calibrated, "trained"], _DELETE),
+        (["tasks", untrained, "key"], 5),
+        (["tasks", untrained, "key"], None),
+        (["tasks", untrained, "key"], ""),
+        (["tasks", untrained, "key"], ["omi"]),
+        (["tasks", untrained, "trained"], None),
+        (["tasks", untrained, "trained"], 0),
+        (["tasks", calibrated, "trained"], 1),
+        (["tasks", calibrated, "trained"], "true"),
+        (["tasks", calibrated, "train_sources"], None),
+        (["tasks", calibrated, "train_sources"], "ptbxl"),
+        (["tasks", calibrated, "calibration"], [1.0, 0.0]),
+        # No number that is not finite anywhere, also where nothing else looks.
+        (["tasks", with_metrics, "metrics", condition, "auroc"], "__nan__"),
+        (["tasks", with_metrics, "metrics", condition, "auroc"], None),
+        (["datasets", 0, "n_train"], "__inf__"),
+        (["notes"], "__-inf__"),
+        # The preprocess block.
+        (pre, None),
+        (pre, [320, 448]),
+        ([*pre, "extra"], 1),
+        *[([*pre, "height"], v) for v in (0, -320, 320.5, "320", None, True, _DELETE, "__inf__", 1)],
+        *[([*pre, "width"], v) for v in (0, 448.25, "448", None, _DELETE, 1)],
+        *[([*pre, "mean"], v) for v in (None, "0.449", "__nan__", True, _DELETE, 0, -0.5)],
+        *[([*pre, "std"], v) for v in (0, -0.226, None, "0.226", "__inf__", "__nan__", True, _DELETE, 1e-9)],
+        *[([*pre, "pad_value"], v) for v in (_DELETE, 0, 256, -1, 1.5, None, "255", True)],
+        *[([*pre, "channels"], v) for v in (_DELETE, 3, "1", None, True, 0)],
+        *[([*pre, "letterbox"], v) for v in (_DELETE, False, None, 1, "true")],
+        # Tasks, calibration, thresholds and the input check.
+        (["schema_version"], 1),
+        (["schema_version"], 3),
+        (["tasks"], []),
+        (["tasks", 1, "key"], tasks[0]["key"]),  # duplicate key
+        (["tasks", calibrated, "calibration"], None),
+        (["tasks", calibrated, "calibration", "a"], "1.0"),
+        (["tasks", calibrated, "calibration", "b"], "__nan__"),
+        (["tasks", calibrated, "calibration", "a"], _DELETE),
+        (th, None),
+        ([*th, "test"], None),
+        ([*th, "test"], _DELETE),
+        ([*th, "bands"], _DELETE),
+        ([*th, "n_pos"], _DELETE),
+        ([*th, "sens90", "threshold"], "__nan__"),
+        ([*th, "spec90", "threshold"], "__inf__"),
+        ([*th, "sens90", "threshold"], None),
+        ([*th, "sens90", "threshold"], "0.1"),
+        ([*th, "sens90", "threshold"], True),
+        ([*th, "spec90", "sensitivity"], "__nan__"),
+        ([*th, "spec90", "specificity"], _DELETE),
+        ([*th, "sens90"], _DELETE),
+        ([*th, "spec90"], [0.4, 0.7, 0.9]),
+        ([*th, "n_pos"], -1),
+        ([*th, "n_neg"], 1.5),
+        ([*th, "bands", "high"], _DELETE),
+        ([*th, "bands", "low", "n_pos"], 10**9),
+        ([*th, "bands", "low", "n"], "__nan__"),
+        ([*th, "bands"], [1, 2, 3]),
+        ([*th, "test", "sens90", "sensitivity"], "__nan__"),
+        ([*th, "test", "spec90"], _DELETE),
+        ([*th, "test", "bands", "intermediate", "n"], "12"),
+        ([*th, "test"], [1, 2]),
+        ([*th, "test", "n_pos"], 2.5),
+        (["input_check"], None),
+        (["input_check", "task"], "omi"),
+        (["input_check", "task"], _DELETE),
+        (["input_check", "threshold"], 0),
+        (["input_check", "threshold"], 1),
+        (["input_check", "threshold"], 0.999),
+        (["input_check", "threshold"], "__nan__"),
+        (["input_check", "threshold"], "0.5"),
+        (["input_check", "threshold"], _DELETE),
+        (["input_check", "ecg_pass_rate"], 1.2),
+        (["input_check", "ecg_pass_rate"], _DELETE),
+        (["input_check", "non_ecg_reject_rate"], "__nan__"),
+        (["input_check", "n_ecg"], -3),
+        (["input_check", "n_non_ecg"], 2.5),
+        (["input_check"], [1]),
+    ]
+    cases = []
+    for path, value in changes:
+        changed = copy.deepcopy(meta_dict)
+        if path:
+            node = changed
+            for key in path[:-1]:
+                node = node[key]
+            if value == _DELETE:
+                del node[path[-1]]
+            else:
+                node[path[-1]] = _SPECIAL.get(value, value) if isinstance(value, str) else value
+        try:
+            ModelMeta.from_dict(changed)
+            ok = True
+        except ValueError:
+            ok = False
+        case = {"path": path, "value": value, "ok": ok}
+        if (path, value) in python_only:
+            assert not ok, f"{path} = {value!r} should be refused by Python"
+            case["python_only"] = True
+        cases.append(case)
+    return cases
+
+
+def _exif_header_cases(out: Path) -> list[dict]:
+    """The hand-made EXIF files of exif_variants.py, written to out/exif/, with their orientation.
+
+    The Python header readers must give the number of the table; preprocess_parity.mjs then
+    requires the same number from the JavaScript header readers.
+    """
+    folder = out / "exif"
+    folder.mkdir(parents=True, exist_ok=True)
+    cases = []
+    for name, data, orientation in exif_variants.variants():
+        kind = "jpeg" if name.endswith(".jpg") else "png"
+        got = jpeg_exif_orientation(data) if kind == "jpeg" else png_exif_orientation(data)
+        assert got == orientation, f"{name}: the Python header reader gives {got}, the table says {orientation}"
+        (folder / name).write_bytes(data)
+        cases.append({"name": name, "format": kind, "orientation": orientation})
+    return cases
+
+
+def _chunk(tag: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+
+def _png_with_exif(gray: np.ndarray, orientation: int, late: bool = False) -> bytes:
+    """A gray PNG with an eXIf orientation chunk, placed before the image data or (late) after it."""
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    h, w = gray.shape
+    raw = b"".join(b"\x00" + gray[y].tobytes() for y in range(h))
+    head = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+    payload = exif.tobytes()
+    if payload.startswith(b"Exif\x00\x00"):
+        payload = payload[6:]  # the PNG chunk holds the TIFF block alone, without the JPEG marker text
+    exif_chunk = _chunk(b"eXIf", payload)
+    idat = _chunk(b"IDAT", zlib.compress(raw))
+    return head + (idat + exif_chunk if late else exif_chunk + idat) + _chunk(b"IEND", b"")
 
 
 def write_cases(out: Path, seed: int, count: int) -> None:
@@ -124,18 +396,106 @@ def write_cases(out: Path, seed: int, count: int) -> None:
         ref = np.asarray(ImageOps.exif_transpose(tagged))
         (out / f"orient{o}.out").write_bytes(ref.tobytes())
         orient.append({"orientation": o, "w": 7, "h": 5, "out_w": int(ref.shape[1]), "out_h": int(ref.shape[0])})
+        # The same tag in a PNG (eXIf chunk), for the PNG header parser.
+        (out / f"orient{o}.png").write_bytes(_png_with_exif(base, o))
+        np.testing.assert_array_equal(decode_gray(_png_with_exif(base, o)), ref)  # Python applies it too
+    # Orientation the contract ignores: an eXIf chunk after the image data, and XMP without EXIF.
+    (out / "orient_late.png").write_bytes(_png_with_exif(base, 6, late=True))
+    np.testing.assert_array_equal(decode_gray(_png_with_exif(base, 6, late=True)), base)
+    xmp = (
+        b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        b'<rdf:Description xmlns:tiff="http://ns.adobe.com/tiff/1.0/" tiff:Orientation="6"/></rdf:RDF></x:xmpmeta>'
+    )
+    jpg = io.BytesIO()
+    Image.fromarray(base, "L").save(jpg, "JPEG", xmp=xmp)
+    (out / "orient_xmp.jpg").write_bytes(jpg.getvalue())
+    assert decode_gray(jpg.getvalue()).shape == base.shape  # not turned
 
-    # predict_response for random logits against the shipped model metadata.
+    # User rotation: 0, 90, 180 and 270 degrees clockwise.
+    rotations = []
+    for degrees in ROTATIONS:
+        turned = rotate_image(base, degrees)
+        (out / f"rotate{degrees}.out").write_bytes(turned.tobytes())
+        rotations.append({"degrees": degrees, "w": 7, "h": 5, "out_w": int(turned.shape[1]), "out_h": int(turned.shape[0])})
+
+    # Blank rule: letterboxed pictures with little contrast, around both limits of the rule.
+    blank = []
+
+    def add_blank(gray: np.ndarray, th: int = 320, tw: int = 448) -> None:
+        canvas = letterbox(gray, th, tw, 255)
+        box = letterbox_box(gray.shape[0], gray.shape[1], th, tw)
+        i = len(blank)
+        (out / f"blank{i}.in").write_bytes(gray.tobytes())
+        blank.append({"id": i, "w": int(gray.shape[1]), "h": int(gray.shape[0]), "height": th, "width": tw, "blank": bool(is_blank(canvas, box))})
+
+    for w, h in [(448, 320), (896, 640), (300, 200), (4000, 500), (100, 400), (1, 1), (3, 2), (31, 33)]:
+        level = int(rng.integers(20, 236))
+        flat = np.full((h, w), level, np.uint8)
+        add_blank(flat)
+        for spread in (15, 16):
+            two = flat.copy()
+            two[:, ::2] = level + spread
+            add_blank(two)
+        for stray in (0.0005, 0.002):  # share of stray dark and bright pixels, below and above the 0.1% tail
+            noisy = flat.copy().reshape(-1)
+            n = int(round(noisy.size * stray))
+            index = rng.permutation(noisy.size)[: 2 * n]
+            noisy[index[:n]] = 0
+            noisy[index[n:]] = 255
+            add_blank(noisy.reshape(h, w))
+    for kind in (0, 1, 2):
+        add_blank(_content(rng, 640, 480, kind))
+    for _ in range(12):  # low-contrast noise with a random spread around the limit
+        w = int(np.exp(rng.uniform(0, np.log(1500))))
+        h = int(np.exp(rng.uniform(0, np.log(1500))))
+        lo = int(rng.integers(0, 200))
+        add_blank(rng.integers(lo, lo + int(rng.integers(1, 40)), size=(max(h, 1), max(w, 1)), dtype=np.uint8))
+
+    # Sigmoid: the reference values of ecgai.meta.sigmoid. Hand-picked values, then a few thousand
+    # random ones from its own seeded generator: most where probabilities are neither 0 nor 1,
+    # some far out in both tails.
+    zs = [-800.0, -745.2, -40.0, -6.0, -1.5, -1e-9, 0.0, 1e-9, 0.3, 2.0, 6.0, 36.9, 40.0, 800.0] + [float(v) for v in rng.uniform(-12, 12, 40)]
+    sigmoid_rng = np.random.default_rng([seed, 11])
+    zs += [float(v) for v in sigmoid_rng.uniform(-12, 12, 3000)]
+    zs += [float(v) for v in sigmoid_rng.uniform(-40, 40, 1000)]
+    zs += [float(v) for v in sigmoid_rng.uniform(-750, 750, 500)]
+    sigmoids = [{"z": z, "p": sigmoid(z)} for z in zs]
+
+    # predict_response for random logits against the shipped model metadata, with the page check
+    # passing and failing and with the blank flag set and unset.
     meta_path = ROOT / "web" / "model" / "model_meta.json"
     responses = []
+    validation = []
     if meta_path.exists():
         meta = ModelMeta.load(meta_path)
+        page = next((i for i, t in enumerate(meta.tasks) if t.key == INPUT_CHECK_TASK), None)
         for scale in (0.5, 2.0, 6.0, 40.0):
-            logits = (rng.standard_normal(len(meta.tasks)) * scale).astype(np.float32)
-            responses.append({"logits": [float(v) for v in logits], "response": meta.predict_response(logits)})
+            for page_logit, blank_flag in ((4.0, False), (-4.0, False), (4.0, True), (-4.0, True)):
+                logits = (rng.standard_normal(len(meta.tasks)) * scale).astype(np.float32)
+                if page is not None:
+                    logits[page] = page_logit
+                responses.append(
+                    {"logits": [float(v) for v in logits], "blank": blank_flag, "response": meta.predict_response(logits, blank=blank_flag)}
+                )
+        validation = _validation_cases(json.loads(meta_path.read_text()))
 
     (out / "cases.json").write_text(
-        json.dumps({"letterbox": cases, "tensors": tensors, "orient": orient, "responses": responses}, allow_nan=False)
+        json.dumps(
+            {
+                "letterbox": cases,
+                "tensors": tensors,
+                "orient": orient,
+                "exif_headers": _exif_header_cases(out),
+                "rotations": rotations,
+                "blank": blank,
+                "bands": _band_cases(),
+                "bands_malformed": _malformed_band_cases(),
+                "sigmoid": sigmoids,
+                "responses": responses,
+                "validation": validation,
+            },
+            allow_nan=False,
+        )
     )
 
 
@@ -148,28 +508,72 @@ def _all_alpha_png() -> bytes:
     return png.getvalue()
 
 
-def write_gray(out: Path, images: list[Path]) -> None:
+def write_gray(out: Path, images: list[Path], rotate: list[str]) -> None:
     """Model inputs (DIR/<name>.gray) and native-size decode digests (DIR/decoded.json).
 
-    decoded.json maps each file name to the width, height, and SHA-256 of to_gray(decode_image())
-    at native resolution, before any resize. It also covers DIR/alpha_all.png, written here.
+    decoded.json maps each file name to the width, height, and SHA-256 of the decoded gray image
+    at native resolution, before any resize, and to "blank", the result of the blank rule on
+    the model input. It also covers two files written here: DIR/alpha_all.png (every color and
+    alpha pair) and DIR/exif_late.png (an eXIf orientation chunk after the image data, which
+    the contract ignores). For the file names in `rotate`, the model input after each
+    clockwise rotation is written to DIR/<name>.rot<degrees>.gray.
+
+    DIR/exif/ gets the hand-made EXIF files of exif_variants.py, and DIR/exif_variants.json a
+    list of {"name", "type", "width", "height", "quadrants"}: the picture ecgai.preprocess
+    decodes from each file (its size and the mean gray level of its four quadrants).
     """
     out.mkdir(parents=True, exist_ok=True)
     spec = ModelMeta.load(ROOT / "web" / "model" / "model_meta.json").spec
     (out / "alpha_all.png").write_bytes(_all_alpha_png())
+    yy, xx = np.mgrid[0:60, 0:90]
+    (out / "exif_late.png").write_bytes(_png_with_exif(((xx * 3 + yy * 5) % 256).astype(np.uint8), 6, late=True))
     decoded = {}
-    for path in [*images, out / "alpha_all.png"]:
+    for path in [*images, out / "alpha_all.png", out / "exif_late.png"]:
         data = path.read_bytes()
-        native = to_gray(decode_image(data))
+        native = decode_gray(data)
+        prepared = model_input_from_bytes(data, spec)
         decoded[path.name] = {
             "width": int(native.shape[1]),
             "height": int(native.shape[0]),
             "sha256": hashlib.sha256(native.tobytes()).hexdigest(),
+            "blank": bool(prepared.blank),
         }
-        x = preprocess_bytes(data, spec)[0, 0]
-        gray = np.rint((x.astype(np.float64) * spec.std + spec.mean) * 255.0).astype(np.uint8)
-        (out / f"{path.name}.gray").write_bytes(gray.tobytes())
+        (out / f"{path.name}.gray").write_bytes(prepared.gray.tobytes())
+        if path.name in rotate:
+            for degrees in ROTATIONS[1:]:
+                (out / f"{path.name}.rot{degrees}.gray").write_bytes(model_input_from_bytes(data, spec, degrees).gray.tobytes())
     (out / "decoded.json").write_text(json.dumps(decoded))
+
+    folder = out / "exif"
+    folder.mkdir(exist_ok=True)
+    variants = []
+    for name, data, orientation in exif_variants.variants():
+        native = decode_gray(data)
+        want = exif_variants.oriented(exif_variants.base_picture(), orientation)
+        levels = exif_variants.quadrants(native)
+        # Flat quadrants 60 levels apart: a few levels of JPEG loss cannot hide a wrong turn.
+        assert native.shape == want.shape and all(abs(a - b) <= 6 for a, b in zip(levels, exif_variants.quadrants(want))), (
+            f"{name}: ecgai.preprocess did not apply orientation {orientation}"
+        )
+        (folder / name).write_bytes(data)
+        variants.append(
+            {"name": name, "type": "image/jpeg" if name.endswith(".jpg") else "image/png", "width": int(native.shape[1]), "height": int(native.shape[0]), "quadrants": levels}
+        )
+    (out / "exif_variants.json").write_text(json.dumps(variants))
+
+
+def write_nan_model(out: Path) -> None:
+    """A copy of web/model/model.onnx whose first output is always NaN, for the error path tests."""
+    import onnx
+    from onnx import numpy_helper
+
+    model = onnx.load(ROOT / "web" / "model" / "model.onnx")
+    bias = next(t for t in model.graph.initializer if t.name == "head.bias")
+    values = numpy_helper.to_array(bias).copy()
+    values[0] = np.nan
+    bias.CopyFrom(numpy_helper.from_array(values, "head.bias"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    onnx.save(model, out)
 
 
 def main() -> None:
@@ -181,12 +585,17 @@ def main() -> None:
     p_cases.add_argument("--count", type=int, default=120)
     p_gray = sub.add_parser("gray")
     p_gray.add_argument("--out", type=Path, required=True)
+    p_gray.add_argument("--rotate", action="append", default=[], metavar="NAME", help="file name to write rotated model inputs for")
     p_gray.add_argument("images", type=Path, nargs="+")
+    p_nan = sub.add_parser("nan-model")
+    p_nan.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "cases":
         write_cases(args.out, args.seed, args.count)
+    elif args.command == "gray":
+        write_gray(args.out, args.images, args.rotate)
     else:
-        write_gray(args.out, args.images)
+        write_nan_model(args.out)
 
 
 if __name__ == "__main__":

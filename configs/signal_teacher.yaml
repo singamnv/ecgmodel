@@ -3,12 +3,19 @@
 # Override any key with --set key=value (values are parsed as YAML), for example
 #        --set epochs=3 torch_threads=2 out_dir=runs/signal_smoke
 # All keys and their defaults are listed in ecgai/train/train_signal.py (DEFAULTS).
+#
+# Add --resume to continue an interrupted run from out_dir/last.pt. The stores, the seed, the
+# batch size, the width and the depth must be the ones the run was started with.
+# Add --eval-only to skip training and write metrics.json and teacher_logits.npz again from
+# out_dir/best.pt (for example after the evaluation code changed).
 
 name: signal_teacher
 out_dir: null       # null means runs/<name>
 
 # Signal stores to train on (see ecgai/core.py). Add more stores as they are converted;
 # every store contributes labels only for the tasks it has y_<task> columns for.
+# A store whose manifest has a sample_weight column is refused: calibration and metrics count
+# every ECG once, so val and test must be sampled at natural prevalence.
 stores:
   - data/processed/ptbxl
   - data/processed/chongqing
@@ -22,6 +29,8 @@ lr: 2.0e-3          # peak AdamW learning rate: linear warmup, then cosine decay
 weight_decay: 0.05  # applied to convolution and linear weights only
 ema_decay: 0.999    # validation, model selection, and the teacher logits use the EMA weights
 seed: 0
+# Model selection: best.pt is the epoch with the best validation summary score, the mean of
+# (mean AUROC of the trained clinical targets, mean AUROC of the trained ECG findings).
 
 # Model (ecgai/models/signal_model.py): width 32 and depth 2 give about 2.2 million parameters
 width: 32
@@ -29,7 +38,9 @@ depth: 2
 drop: 0.2
 
 # A task is trained only if the train split has at least this many labeled positives (and as many
-# negatives) and the val split has at least 5 of each.
+# negatives) and the val split has at least 5 of each. Risk bands (thresholds) need more: at
+# least 20 positives and 20 negatives in val. A trained task with fewer gets a calibrated
+# probability without a band.
 min_pos: 20
 
 # Hardware

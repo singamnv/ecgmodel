@@ -1,15 +1,18 @@
-# Image model for a single GPU: ConvNeXt-Nano on 512 x 704 gray images, the same code path as the
-# CPU baseline (configs/image_baseline_cpu.yaml documents every key in detail).
+# Image model for a single GPU: ConvNeXt-Nano on 512 x 704 gray images, the same code path, stores
+# and teacher as the CPU baseline (configs/image_baseline_cpu.yaml documents every key, the
+# commands, and the stop rule in detail).
 #
 # Run:  .venv/bin/python -m ecgai.train.train_image --config configs/image_gpu.yaml
 # Not yet run on a GPU: this config was written on a CPU-only machine. Start with
 #       --set max_steps=200 limit_val=512 out_dir=runs/image_gpu_smoke
 # and check images per second (the render workers are usually the limit) before the full run.
+# The teacher file must exist and cover all stores listed here (teacher_min_coverage stops the run
+# otherwise): train configs/signal_teacher.yaml on the same stores first.
 
 name: image_gpu
 out_dir: null             # null means runs/<name>
 
-# Signal stores (see ecgai/core.py). Remove the ones that are not on the machine.
+# Signal stores (see ecgai/core.py). The teacher file must cover every store that is listed.
 stores:
   - data/processed/ptbxl
   - data/processed/chongqing
@@ -18,38 +21,48 @@ stores:
 
 # ---- model -----------------------------------------------------------------------------------
 backbone: convnext_nano   # 15 M parameters; convnext_tiny (28 M) is the next step up
-pretrained: true          # timm downloads the ImageNet weights from the Hugging Face hub
-pretrained_file: null     # or a local file from scripts/fetch_pretrained.py (then pretrained is implied)
+pretrained: true          # timm downloads the ImageNet weights from the Hugging Face hub (needs internet).
+pretrained_file: null     #   Without internet: a local file from scripts/fetch_pretrained.py here
+                          #   (then pretrained is implied). The default convnext_nano weights are on the
+                          #   hub only; the script names a tag that has a release file.
 height: 512               # a full 3x4 page gets about 2.5 px per mm of paper at this size,
 width: 704                #   against 1.6 px per mm at 320 x 448
 drop_rate: 0.2
 drop_path_rate: 0.1
+channels_last: true       # NHWC memory layout, the usual choice with mixed precision on CUDA
+bf16: false               # a CPU setting; CUDA always uses float16 autocast
 
 # ---- schedule: 30 x 60000 = 1.8 million rendered images in 28,110 steps ------------------------
 epochs: 30
 samples_per_epoch: 60000
 batch_size: 64
-lr: 4.0e-4                # peak AdamW learning rate: linear warmup, then cosine decay to zero
+lr: 2.0e-4                # peak AdamW learning rate: linear warmup, then cosine decay to zero. Not tuned for
+                          #   this model; 2e-4 to 3e-4 is the range the review supports for fine-tuning.
 weight_decay: 0.05
-warmup_steps: 1000
+warmup_steps: 1000        # do not set this near 0 (see the CPU config)
 ema_decay: 0.9995
 grad_clip: 1.0
 max_steps: null
 
 # ---- distillation from the 1D signal teacher ---------------------------------------------------
-teacher_logits: null      # for example runs/signal_teacher/teacher_logits.npz (must cover the same stores)
+teacher_logits: runs/signal_teacher/teacher_logits.npz
 kd_weight: 1.0
 kd_temperature: 1.0
+kd_labeled_weight: 0.5    # weight of the teacher term where a hard label exists; 0 distills only where it is missing
+teacher_min_coverage: 0.99  # stop when a dataset has a smaller share of ECGs with teacher predictions
+kd_home_only: [omi]       # distill omi only on ECGs of the dataset with OMI positives (see the CPU config)
 
 # ---- data ------------------------------------------------------------------------------------
 train_profile: train
 val_profile: clean
-limit_val: 4000           # per-epoch validation on a fixed random subset; evaluate and export use everything
+limit_val: null           # validate on every val ECG each epoch; a GPU does this in well under a minute
+val_keep_positives: true  # only matters when limit_val is set (see the CPU config)
 min_pos: 20
 dataset_weights: null     # equal share of the draws per dataset; for example {mimic_iv_ecg: 2.0} doubles one
 pos_boost: 0.5
 pos_cap: 10.0
 seed: 0
+non_ecg_share: 0.05       # share of non-ECG training images for the input check head; 0 turns it off
 
 # ---- hardware and logging --------------------------------------------------------------------
 device: auto              # CUDA with float16 mixed precision when available
