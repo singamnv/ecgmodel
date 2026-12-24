@@ -9,6 +9,8 @@ any regulator, and it must not be used to diagnose, treat, or triage patients.
 
 **Status:** the image model is training. Its test results will be added here; the model file in `web/model/` is still a placeholder that returns made-up numbers.
 
+RESULTS_PLACEHOLDER
+
 ## Decision 1: what kind of model
 
 **A direct image classifier, not a digitizer and not a language model.**
@@ -25,7 +27,9 @@ What was built:
 - **Encoder**: ConvNeXt (timm, ImageNet weights under Apache-2.0) with one grayscale input
   channel and one sigmoid output per task. A modern CNN beats a ViT at this data scale and
   exports cleanly to ONNX. The CPU baseline here is `convnext_atto` (3.4 M parameters) at
-  320 x 448; the GPU config uses `convnext_nano` at 512 x 704.
+  320 x 448; the GPU config uses `convnext_nano` at 512 x 704. In a pilot with equal training
+  time on this machine, ConvNeXt-Atto was level with or slightly ahead of ResNet-18
+  (validation summary 0.816 against 0.807 after 26 minutes) at a third of the file size.
 - **Training images**: rendered on the fly from waveforms with random layout (3x4 with rhythm
   strips, 6x2, 12x1, Cabrera), paper speed, gain, grid style, fonts, header text unrelated to
   the ECG, then photo effects (perspective, blur, shadows, creases, JPEG, photocopy).
@@ -36,6 +40,8 @@ What was built:
   speeds up training and gives a ceiling to compare against.
 - **Calibration**: Platt scaling per task on the validation split, with 90% sensitivity and
   90% specificity thresholds that define the low, intermediate, and high bands.
+- **Input check**: one extra head is trained to tell a 12-lead ECG page from other pictures.
+  The page shows no estimates for a picture that fails it, unless the user overrides it.
 - **Deployment**: ONNX, run in the browser with onnxruntime-web (WebAssembly). A small FastAPI
   server offers the same model as an API.
 
@@ -90,9 +96,13 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m ecgai.serve --host 127.0.0.1 --port 8000     # open http://127.0.0.1:8000
 ```
 
+Paste, drop, or choose a picture, or click one of the four sample ECGs under the upload box.
+The samples are PTB-XL test recordings picked by their cardiologist label, not by the model's
+answer, so the model can disagree with a caption.
+
 The page works from any static host as well (`web/` has no build step and makes no external
 requests). `ecgai.serve` adds the `/api/predict` endpoint and the headers browsers need for
-multi-threaded WebAssembly. See `web/README.md`.
+multi-threaded WebAssembly. Upload limits, error codes, and the tests are in `web/README.md`.
 
 ```bash
 docker build -t ecgai-serve . && docker run --rm -p 8000:8000 ecgai-serve
@@ -111,20 +121,33 @@ docker build -t ecgai-serve . && docker run --rm -p 8000:8000 ecgai-serve
 # 2. Pretrained ImageNet weights (from the timm GitHub releases, converted to a safe format)
 .venv/bin/python scripts/fetch_pretrained.py
 
-# 3. Signal teacher (about 45 minutes on 4 cores), then the image model. One job at a time.
+# 3. Signal teacher (about 45 minutes on 4 cores), then the image model (about 5 hours). One job at a time.
 .venv/bin/python -m ecgai.train.train_signal --config configs/signal_teacher.yaml
 .venv/bin/python scripts/overfit_check.py    --config configs/image_baseline_cpu.yaml   # 2 minutes, must end with RESULT: PASS
 .venv/bin/python -m ecgai.train.train_image  --config configs/image_baseline_cpu.yaml   # add --resume after any stop
 
-# 4. Calibrate, test, and export; then copy both files into the web app together
-.venv/bin/python -m ecgai.train.export --checkpoint runs/image_baseline_cpu/best.pt --out runs/image_baseline_cpu/export --n-boot 1000
-cp runs/image_baseline_cpu/export/model.onnx runs/image_baseline_cpu/export/model_meta.json web/model/
+# 4. Calibrate, test, and export (about 45 minutes)
+E=runs/image_baseline_cpu/export
+.venv/bin/python -m ecgai.train.export --checkpoint runs/image_baseline_cpu/best.pt --out $E --n-boot 1000
+
+# 5. Check the export in the web app, copy both files together, and check the copy
+.venv/bin/python scripts/check_web_model.py $E
+cp $E/model.onnx $E/model_meta.json web/model/
+.venv/bin/python scripts/check_web_model.py --export-report $E/export_report.json
+.venv/bin/python scripts/results_table.py --model-dir web/model --teacher runs/signal_teacher/metrics.json   # the tables below
 ```
 
 The export step fits the calibration and the band cuts on the validation split, measures
 everything else on the test split, and writes `export_report.json` next to the model. Read it
 before copying: a head whose validation AUROC is too low is withheld and listed by the app as
-not available. Restart `ecgai.serve` after replacing the model files.
+not available. `check_web_model.py` sends 57 fixed pictures through Python, the server API,
+and the page in Chromium, requires the same verdict and the same probabilities within 0.001,
+and confirms by hash that the two files come from one export. Restart `ecgai.serve` after
+replacing the model files.
+
+The web tests (`node web/tests/e2e.mjs` and the others in `web/README.md`) always run against
+a placeholder model that they write into a temporary folder, so they do not depend on the
+model in `web/model/`.
 
 MIMIC-IV-ECG is 800,035 ECGs. The `plan` step labels all of them from the two metadata tables
 and selects about 30,000 (new-AF positives and negatives for training, one index ECG per
@@ -161,8 +184,9 @@ the constants the authors published. Check the sanity numbers it prints on first
 | `ecgai/models/`, `ecgai/train/` | Signal teacher, image model, losses, metrics, calibration, export |
 | `ecgai/meta.py` | `model_meta.json` contract shared by training, server, and browser |
 | `ecgai/serve/` | FastAPI inference server |
-| `web/` | Static browser app (onnxruntime-web), model files in `web/model/` |
+| `web/` | Static browser app (onnxruntime-web), model files in `web/model/`, sample pages in `web/samples/` |
 | `configs/` | Training configs |
+| `scripts/` | Pretrained weights, learning check, model check in the browser, results tables, sample pages |
 | `tests/`, `web/tests/` | Python tests, browser parity and end-to-end tests |
 
 ## Limits
