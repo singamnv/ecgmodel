@@ -39,6 +39,9 @@
 # The run that produced the shipped model (December 2026) had, after epoch 1 and 2 (13 and 27
 # minutes): aux_ecg_page 0.99 and 0.98, lbbb 0.97 and 0.98, rbbb 0.91 and 1.00, omi 0.75 and 0.79,
 # af_risk_1y 0.66 and 0.69, validation summary 0.77 and 0.82.
+# It ended after 20 epochs and 5.1 hours with validation summary 0.875 on the 2,000 validation
+# ECGs (omi 0.89, af_risk_1y 0.72, af_risk_5y 0.75), best at the last epoch. Its test results are
+# in README.md and reports/export_report.json.
 # Yardstick: the signal teacher reaches validation AUROC 0.90 for omi and 0.80 for the two AF risk
 # heads from the waveform. The image model should come close on clean pages, not beat it.
 #

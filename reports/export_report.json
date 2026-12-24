@@ -1,0 +1,6097 @@
+{
+  "checkpoint": "runs/image_cpu_convnext_atto/best.pt",
+  "model_name": "image_cpu_convnext_atto",
+  "epoch": 20,
+  "stores": [
+    "data/processed/ptbxl",
+    "data/processed/chongqing",
+    "data/processed/mimic_iv_ecg"
+  ],
+  "stores_overridden": false,
+  "n_val": 8818,
+  "n_test": 8982,
+  "limit": null,
+  "quality_bar": true,
+  "sha256": {
+    "onnx": "fb54b002f805282a927b6ccf59eb05434e274ed652d73dbb4e7fbf1871e0f24e",
+    "meta": "da23f6b728351b390c75d4de9345d49190ddbcdf5663f1c192db96bda2c0f2a5",
+    "checkpoint": "b02486fb6b8d6e32aaa119c1c7a72217bc2d3e9d5bccfd12615467397112825a"
+  },
+  "onnx": {
+    "max_abs_diff": 8.58306884765625e-06,
+    "n_images": 16,
+    "opset": 17,
+    "ir_version": 8,
+    "bytes": 13586088,
+    "exporter": "torchscript"
+  },
+  "summary_auroc": {
+    "val_clean": 0.8765298129678268,
+    "val_photo": 0.8669253939070428,
+    "test_clean": 0.8746103045771664,
+    "test_photo": 0.8656152748411952,
+    "test_varied": 0.8485429064369621
+  },
+  "summary_is": "summary score: mean of (mean AUROC of trained clinical targets, mean AUROC of trained ECG findings)",
+  "thresholds_basis": "one image per ECG (clean or photo, by a fixed hash of the ECG id); counts are ECGs. Share of ECGs that use the photo: val 0.500, test 0.490",
+  "notices": [],
+  "withheld": {},
+  "negative_only_sources": {
+    "omi": [
+      "ptbxl"
+    ]
+  },
+  "calibration": {
+    "omi": {
+      "a": 0.967970746992081,
+      "b": -0.33219855001965426
+    },
+    "af_risk_1y": {
+      "a": 1.234420820438949,
+      "b": -2.2715902561605947
+    },
+    "af_risk_5y": {
+      "a": 0.9184996765341534,
+      "b": -2.241734007453402
+    },
+    "acute_mi": {
+      "a": 0.9826203422099514,
+      "b": -1.2129654896450488
+    },
+    "acute_mi_pattern": {
+      "a": 0.9709354200906041,
+      "b": -0.7375368510407379
+    },
+    "mi_any": {
+      "a": 1.0326759934872327,
+      "b": -0.16973477427480477
+    },
+    "ischemic_sttc": {
+      "a": 1.0045468786088272,
+      "b": -0.2643622425482728
+    },
+    "lvh": {
+      "a": 1.057077707639984,
+      "b": -0.48741396043207086
+    },
+    "low_voltage": {
+      "a": 1.064867144046044,
+      "b": -0.5688079311825991
+    },
+    "afib_flutter": {
+      "a": 1.0886480303437573,
+      "b": -0.629515879048232
+    },
+    "lbbb": {
+      "a": 0.8524159143149072,
+      "b": 0.05649993054803115
+    },
+    "rbbb": {
+      "a": 0.9654524703838319,
+      "b": -0.08961354981062097
+    },
+    "av_block_1": {
+      "a": 1.0822344272480653,
+      "b": -0.06853930635827687
+    },
+    "paced": {
+      "a": 1.3215549955387635,
+      "b": 1.4545330631727227
+    },
+    "normal_ecg": {
+      "a": 0.9163608533500527,
+      "b": -0.41180491222208027
+    },
+    "aux_male": {
+      "a": 1.0783950317316466,
+      "b": -0.1470986958012131
+    },
+    "aux_age_gt40": {
+      "a": 1.1626122560448076,
+      "b": -0.23564119064904698
+    },
+    "aux_age_gt60": {
+      "a": 1.1299443049893467,
+      "b": 0.017496470590492308
+    },
+    "aux_age_gt75": {
+      "a": 1.0946325905016356,
+      "b": 0.14988197045865648
+    },
+    "aux_ecg_page": {
+      "a": 1.7945884277755249,
+      "b": -3.876452649507449
+    }
+  },
+  "thresholds": {
+    "omi": {
+      "sens90": {
+        "threshold": 0.06105437728974571,
+        "sensitivity": 0.9024390243902439,
+        "specificity": 0.669195751138088
+      },
+      "spec90": {
+        "threshold": 0.2535289379213258,
+        "sensitivity": 0.573170731707317,
+        "specificity": 0.9013657056145675
+      },
+      "n_pos": 82,
+      "n_neg": 659,
+      "bands": {
+        "low": {
+          "n": 449,
+          "n_pos": 8
+        },
+        "intermediate": {
+          "n": 180,
+          "n_pos": 27
+        },
+        "high": {
+          "n": 112,
+          "n_pos": 47
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.9655172413793104,
+          "specificity": 0.6883852691218131
+        },
+        "spec90": {
+          "sensitivity": 0.6666666666666666,
+          "specificity": 0.9178470254957507
+        },
+        "n_pos": 87,
+        "n_neg": 706,
+        "bands": {
+          "low": {
+            "n": 489,
+            "n_pos": 3
+          },
+          "intermediate": {
+            "n": 188,
+            "n_pos": 26
+          },
+          "high": {
+            "n": 116,
+            "n_pos": 58
+          }
+        }
+      }
+    },
+    "af_risk_1y": {
+      "sens90": {
+        "threshold": 0.019554998889328663,
+        "sensitivity": 0.9,
+        "specificity": 0.3307418924922257
+      },
+      "spec90": {
+        "threshold": 0.08446945234303005,
+        "sensitivity": 0.345,
+        "specificity": 0.9000444247001332
+      },
+      "n_pos": 200,
+      "n_neg": 4502,
+      "bands": {
+        "low": {
+          "n": 1509,
+          "n_pos": 20
+        },
+        "intermediate": {
+          "n": 2674,
+          "n_pos": 111
+        },
+        "high": {
+          "n": 519,
+          "n_pos": 69
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.8957055214723927,
+          "specificity": 0.3354978354978355
+        },
+        "spec90": {
+          "sensitivity": 0.3374233128834356,
+          "specificity": 0.8993506493506493
+        },
+        "n_pos": 163,
+        "n_neg": 4620,
+        "bands": {
+          "low": {
+            "n": 1567,
+            "n_pos": 17
+          },
+          "intermediate": {
+            "n": 2696,
+            "n_pos": 91
+          },
+          "high": {
+            "n": 520,
+            "n_pos": 55
+          }
+        }
+      }
+    },
+    "af_risk_5y": {
+      "sens90": {
+        "threshold": 0.07603822712291972,
+        "sensitivity": 0.9036697247706422,
+        "specificity": 0.35067114093959734
+      },
+      "spec90": {
+        "threshold": 0.2689427103418692,
+        "sensitivity": 0.39908256880733944,
+        "specificity": 0.9001677852348994
+      },
+      "n_pos": 218,
+      "n_neg": 1192,
+      "bands": {
+        "low": {
+          "n": 439,
+          "n_pos": 21
+        },
+        "intermediate": {
+          "n": 765,
+          "n_pos": 110
+        },
+        "high": {
+          "n": 206,
+          "n_pos": 87
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.8963414634146342,
+          "specificity": 0.34925864909390447
+        },
+        "spec90": {
+          "sensitivity": 0.31097560975609756,
+          "specificity": 0.9110378912685337
+        },
+        "n_pos": 164,
+        "n_neg": 1214,
+        "bands": {
+          "low": {
+            "n": 441,
+            "n_pos": 17
+          },
+          "intermediate": {
+            "n": 778,
+            "n_pos": 96
+          },
+          "high": {
+            "n": 159,
+            "n_pos": 51
+          }
+        }
+      }
+    },
+    "acute_mi": {
+      "sens90": {
+        "threshold": 0.06954030028927644,
+        "sensitivity": 0.9011406844106464,
+        "specificity": 0.655525238744884
+      },
+      "spec90": {
+        "threshold": 0.26081017985743415,
+        "sensitivity": 0.7072243346007605,
+        "specificity": 0.9004092769440655
+      },
+      "n_pos": 263,
+      "n_neg": 1466,
+      "bands": {
+        "low": {
+          "n": 987,
+          "n_pos": 26
+        },
+        "intermediate": {
+          "n": 410,
+          "n_pos": 51
+        },
+        "high": {
+          "n": 332,
+          "n_pos": 186
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.8586572438162544,
+          "specificity": 0.6690933156849769
+        },
+        "spec90": {
+          "sensitivity": 0.657243816254417,
+          "specificity": 0.9066843150231635
+        },
+        "n_pos": 283,
+        "n_neg": 1511,
+        "bands": {
+          "low": {
+            "n": 1051,
+            "n_pos": 40
+          },
+          "intermediate": {
+            "n": 416,
+            "n_pos": 57
+          },
+          "high": {
+            "n": 327,
+            "n_pos": 186
+          }
+        }
+      }
+    },
+    "acute_mi_pattern": null,
+    "mi_any": {
+      "sens90": {
+        "threshold": 0.199841839160745,
+        "sensitivity": 0.9,
+        "specificity": 0.8959220937309799
+      },
+      "spec90": {
+        "threshold": 0.20874143524844352,
+        "sensitivity": 0.8897435897435897,
+        "specificity": 0.9001825928180158
+      },
+      "n_pos": 390,
+      "n_neg": 1643,
+      "bands": {
+        "low": {
+          "n": 1511,
+          "n_pos": 39
+        },
+        "intermediate": {
+          "n": 11,
+          "n_pos": 4
+        },
+        "high": {
+          "n": 511,
+          "n_pos": 347
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.8593350383631714,
+          "specificity": 0.8865291262135923
+        },
+        "spec90": {
+          "sensitivity": 0.8491048593350383,
+          "specificity": 0.8913834951456311
+        },
+        "n_pos": 391,
+        "n_neg": 1648,
+        "bands": {
+          "low": {
+            "n": 1516,
+            "n_pos": 55
+          },
+          "intermediate": {
+            "n": 12,
+            "n_pos": 4
+          },
+          "high": {
+            "n": 511,
+            "n_pos": 332
+          }
+        }
+      }
+    },
+    "ischemic_sttc": {
+      "sens90": {
+        "threshold": 0.15485784686550141,
+        "sensitivity": 0.9014598540145985,
+        "specificity": 0.9013123359580052
+      },
+      "spec90": {
+        "threshold": 0.1544461437482523,
+        "sensitivity": 0.9014598540145985,
+        "specificity": 0.9002624671916011
+      },
+      "n_pos": 274,
+      "n_neg": 1905,
+      "bands": {
+        "low": {
+          "n": 1742,
+          "n_pos": 27
+        },
+        "intermediate": {
+          "n": 2,
+          "n_pos": 0
+        },
+        "high": {
+          "n": 435,
+          "n_pos": 247
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.8608058608058609,
+          "specificity": 0.9054545454545454
+        },
+        "spec90": {
+          "sensitivity": 0.8608058608058609,
+          "specificity": 0.9054545454545454
+        },
+        "n_pos": 273,
+        "n_neg": 1925,
+        "bands": {
+          "low": {
+            "n": 1781,
+            "n_pos": 38
+          },
+          "intermediate": {
+            "n": 0,
+            "n_pos": 0
+          },
+          "high": {
+            "n": 417,
+            "n_pos": 235
+          }
+        }
+      }
+    },
+    "lvh": {
+      "sens90": {
+        "threshold": 0.052736541110519244,
+        "sensitivity": 0.901840490797546,
+        "specificity": 0.8438144329896907
+      },
+      "spec90": {
+        "threshold": 0.10149542642551301,
+        "sensitivity": 0.852760736196319,
+        "specificity": 0.9
+      },
+      "n_pos": 163,
+      "n_neg": 1940,
+      "bands": {
+        "low": {
+          "n": 1653,
+          "n_pos": 16
+        },
+        "intermediate": {
+          "n": 117,
+          "n_pos": 8
+        },
+        "high": {
+          "n": 333,
+          "n_pos": 139
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.8870056497175142,
+          "specificity": 0.8381827462991323
+        },
+        "spec90": {
+          "sensitivity": 0.7853107344632768,
+          "specificity": 0.8963757018887187
+        },
+        "n_pos": 177,
+        "n_neg": 1959,
+        "bands": {
+          "low": {
+            "n": 1662,
+            "n_pos": 20
+          },
+          "intermediate": {
+            "n": 132,
+            "n_pos": 18
+          },
+          "high": {
+            "n": 342,
+            "n_pos": 139
+          }
+        }
+      }
+    },
+    "low_voltage": null,
+    "afib_flutter": {
+      "sens90": {
+        "threshold": 0.232299699288866,
+        "sensitivity": 0.9019607843137255,
+        "specificity": 0.9870766488413547
+      },
+      "spec90": {
+        "threshold": 0.010642956895816177,
+        "sensitivity": 0.9775910364145658,
+        "specificity": 0.9000297088532383
+      },
+      "n_pos": 357,
+      "n_neg": 6732,
+      "bands": {
+        "low": {
+          "n": 6067,
+          "n_pos": 8
+        },
+        "intermediate": {
+          "n": 613,
+          "n_pos": 27
+        },
+        "high": {
+          "n": 409,
+          "n_pos": 322
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.8642659279778393,
+          "specificity": 0.9859381866119818
+        },
+        "spec90": {
+          "sensitivity": 0.9418282548476454,
+          "specificity": 0.9006884429471217
+        },
+        "n_pos": 361,
+        "n_neg": 6827,
+        "bands": {
+          "low": {
+            "n": 6170,
+            "n_pos": 21
+          },
+          "intermediate": {
+            "n": 610,
+            "n_pos": 28
+          },
+          "high": {
+            "n": 408,
+            "n_pos": 312
+          }
+        }
+      }
+    },
+    "lbbb": {
+      "sens90": {
+        "threshold": 0.14867329759726927,
+        "sensitivity": 0.9074074074074074,
+        "specificity": 0.9934241427900423
+      },
+      "spec90": {
+        "threshold": 0.005202517644523398,
+        "sensitivity": 0.9629629629629629,
+        "specificity": 0.900422733677783
+      },
+      "n_pos": 54,
+      "n_neg": 2129,
+      "bands": {
+        "low": {
+          "n": 1919,
+          "n_pos": 2
+        },
+        "intermediate": {
+          "n": 201,
+          "n_pos": 3
+        },
+        "high": {
+          "n": 63,
+          "n_pos": 49
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.9444444444444444,
+          "specificity": 0.9939365671641791
+        },
+        "spec90": {
+          "sensitivity": 1.0,
+          "specificity": 0.9015858208955224
+        },
+        "n_pos": 54,
+        "n_neg": 2144,
+        "bands": {
+          "low": {
+            "n": 1933,
+            "n_pos": 0
+          },
+          "intermediate": {
+            "n": 201,
+            "n_pos": 3
+          },
+          "high": {
+            "n": 64,
+            "n_pos": 51
+          }
+        }
+      }
+    },
+    "rbbb": {
+      "sens90": {
+        "threshold": 0.2323198590894368,
+        "sensitivity": 0.9090909090909091,
+        "specificity": 0.9924812030075187
+      },
+      "spec90": {
+        "threshold": 0.003996755827677425,
+        "sensitivity": 1.0,
+        "specificity": 0.900375939849624
+      },
+      "n_pos": 55,
+      "n_neg": 2128,
+      "bands": {
+        "low": {
+          "n": 1916,
+          "n_pos": 0
+        },
+        "intermediate": {
+          "n": 201,
+          "n_pos": 5
+        },
+        "high": {
+          "n": 66,
+          "n_pos": 50
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.9629629629629629,
+          "specificity": 0.9906716417910447
+        },
+        "spec90": {
+          "sensitivity": 1.0,
+          "specificity": 0.9081156716417911
+        },
+        "n_pos": 54,
+        "n_neg": 2144,
+        "bands": {
+          "low": {
+            "n": 1947,
+            "n_pos": 0
+          },
+          "intermediate": {
+            "n": 179,
+            "n_pos": 2
+          },
+          "high": {
+            "n": 72,
+            "n_pos": 52
+          }
+        }
+      }
+    },
+    "av_block_1": {
+      "sens90": {
+        "threshold": 0.03210856856920091,
+        "sensitivity": 0.9,
+        "specificity": 0.86002886002886
+      },
+      "spec90": {
+        "threshold": 0.055446603882273585,
+        "sensitivity": 0.85,
+        "specificity": 0.9004329004329005
+      },
+      "n_pos": 80,
+      "n_neg": 2079,
+      "bands": {
+        "low": {
+          "n": 1796,
+          "n_pos": 8
+        },
+        "intermediate": {
+          "n": 88,
+          "n_pos": 4
+        },
+        "high": {
+          "n": 275,
+          "n_pos": 68
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.9240506329113924,
+          "specificity": 0.8549000951474786
+        },
+        "spec90": {
+          "sensitivity": 0.8354430379746836,
+          "specificity": 0.9024738344433872
+        },
+        "n_pos": 79,
+        "n_neg": 2102,
+        "bands": {
+          "low": {
+            "n": 1803,
+            "n_pos": 6
+          },
+          "intermediate": {
+            "n": 107,
+            "n_pos": 7
+          },
+          "high": {
+            "n": 271,
+            "n_pos": 66
+          }
+        }
+      }
+    },
+    "paced": {
+      "sens90": {
+        "threshold": 0.025775284345077833,
+        "sensitivity": 0.9310344827586207,
+        "specificity": 0.9865366759517178
+      },
+      "spec90": {
+        "threshold": 0.004773974240045649,
+        "sensitivity": 0.9310344827586207,
+        "specificity": 0.9001857010213556
+      },
+      "n_pos": 29,
+      "n_neg": 2154,
+      "bands": {
+        "low": {
+          "n": 1941,
+          "n_pos": 2
+        },
+        "intermediate": {
+          "n": 186,
+          "n_pos": 0
+        },
+        "high": {
+          "n": 56,
+          "n_pos": 27
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.7857142857142857,
+          "specificity": 0.988479262672811
+        },
+        "spec90": {
+          "sensitivity": 0.8571428571428571,
+          "specificity": 0.895852534562212
+        },
+        "n_pos": 28,
+        "n_neg": 2170,
+        "bands": {
+          "low": {
+            "n": 1948,
+            "n_pos": 4
+          },
+          "intermediate": {
+            "n": 203,
+            "n_pos": 2
+          },
+          "high": {
+            "n": 47,
+            "n_pos": 22
+          }
+        }
+      }
+    },
+    "normal_ecg": {
+      "sens90": {
+        "threshold": 0.45299897704403,
+        "sensitivity": 0.9006479481641468,
+        "specificity": 0.8387622149837134
+      },
+      "spec90": {
+        "threshold": 0.6892356956706032,
+        "sensitivity": 0.7699784017278618,
+        "specificity": 0.9006514657980456
+      },
+      "n_pos": 926,
+      "n_neg": 1228,
+      "bands": {
+        "low": {
+          "n": 1122,
+          "n_pos": 92
+        },
+        "intermediate": {
+          "n": 197,
+          "n_pos": 121
+        },
+        "high": {
+          "n": 835,
+          "n_pos": 713
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.8924387646432375,
+          "specificity": 0.8380566801619433
+        },
+        "spec90": {
+          "sensitivity": 0.7699680511182109,
+          "specificity": 0.9133603238866397
+        },
+        "n_pos": 939,
+        "n_neg": 1235,
+        "bands": {
+          "low": {
+            "n": 1136,
+            "n_pos": 101
+          },
+          "intermediate": {
+            "n": 208,
+            "n_pos": 115
+          },
+          "high": {
+            "n": 830,
+            "n_pos": 723
+          }
+        }
+      }
+    },
+    "aux_male": {
+      "sens90": {
+        "threshold": 0.37795647414668465,
+        "sensitivity": 0.9,
+        "specificity": 0.6412169919632607
+      },
+      "spec90": {
+        "threshold": 0.7132885805126495,
+        "sensitivity": 0.6382488479262672,
+        "specificity": 0.9001148105625718
+      },
+      "n_pos": 2170,
+      "n_neg": 1742,
+      "bands": {
+        "low": {
+          "n": 1334,
+          "n_pos": 217
+        },
+        "intermediate": {
+          "n": 1019,
+          "n_pos": 568
+        },
+        "high": {
+          "n": 1559,
+          "n_pos": 1385
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.8920993227990971,
+          "specificity": 0.6252110298255487
+        },
+        "spec90": {
+          "sensitivity": 0.636117381489842,
+          "specificity": 0.88351153629713
+        },
+        "n_pos": 2215,
+        "n_neg": 1777,
+        "bands": {
+          "low": {
+            "n": 1350,
+            "n_pos": 239
+          },
+          "intermediate": {
+            "n": 1026,
+            "n_pos": 567
+          },
+          "high": {
+            "n": 1616,
+            "n_pos": 1409
+          }
+        }
+      }
+    },
+    "aux_age_gt40": {
+      "sens90": {
+        "threshold": 0.8503114274963322,
+        "sensitivity": 0.9000280033604032,
+        "specificity": 0.7536656891495601
+      },
+      "spec90": {
+        "threshold": 0.949832773886502,
+        "sensitivity": 0.7784934192103052,
+        "specificity": 0.9002932551319648
+      },
+      "n_pos": 3571,
+      "n_neg": 341,
+      "bands": {
+        "low": {
+          "n": 614,
+          "n_pos": 357
+        },
+        "intermediate": {
+          "n": 484,
+          "n_pos": 434
+        },
+        "high": {
+          "n": 2814,
+          "n_pos": 2780
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.9120306933406412,
+          "specificity": 0.7813411078717201
+        },
+        "spec90": {
+          "sensitivity": 0.7922718553028227,
+          "specificity": 0.8979591836734694
+        },
+        "n_pos": 3649,
+        "n_neg": 343,
+        "bands": {
+          "low": {
+            "n": 589,
+            "n_pos": 321
+          },
+          "intermediate": {
+            "n": 477,
+            "n_pos": 437
+          },
+          "high": {
+            "n": 2926,
+            "n_pos": 2891
+          }
+        }
+      }
+    },
+    "aux_age_gt60": {
+      "sens90": {
+        "threshold": 0.4137457919112644,
+        "sensitivity": 0.9002150537634409,
+        "specificity": 0.5532451165721487
+      },
+      "spec90": {
+        "threshold": 0.7867592952295549,
+        "sensitivity": 0.5002150537634409,
+        "specificity": 0.9004410838059231
+      },
+      "n_pos": 2325,
+      "n_neg": 1587,
+      "bands": {
+        "low": {
+          "n": 1110,
+          "n_pos": 232
+        },
+        "intermediate": {
+          "n": 1481,
+          "n_pos": 930
+        },
+        "high": {
+          "n": 1321,
+          "n_pos": 1163
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.8954545454545455,
+          "specificity": 0.5095419847328244
+        },
+        "spec90": {
+          "sensitivity": 0.48016528925619834,
+          "specificity": 0.878498727735369
+        },
+        "n_pos": 2420,
+        "n_neg": 1572,
+        "bands": {
+          "low": {
+            "n": 1054,
+            "n_pos": 253
+          },
+          "intermediate": {
+            "n": 1585,
+            "n_pos": 1005
+          },
+          "high": {
+            "n": 1353,
+            "n_pos": 1162
+          }
+        }
+      }
+    },
+    "aux_age_gt75": {
+      "sens90": {
+        "threshold": 0.0976473263295977,
+        "sensitivity": 0.9010840108401084,
+        "specificity": 0.5144927536231884
+      },
+      "spec90": {
+        "threshold": 0.3848854200290195,
+        "sensitivity": 0.4078590785907859,
+        "specificity": 0.9001260239445494
+      },
+      "n_pos": 738,
+      "n_neg": 3174,
+      "bands": {
+        "low": {
+          "n": 1706,
+          "n_pos": 73
+        },
+        "intermediate": {
+          "n": 1588,
+          "n_pos": 364
+        },
+        "high": {
+          "n": 618,
+          "n_pos": 301
+        }
+      },
+      "test": {
+        "sens90": {
+          "sensitivity": 0.9035846724351051,
+          "specificity": 0.4989004084197298
+        },
+        "spec90": {
+          "sensitivity": 0.42398022249690975,
+          "specificity": 0.9092051523719761
+        },
+        "n_pos": 809,
+        "n_neg": 3183,
+        "bands": {
+          "low": {
+            "n": 1666,
+            "n_pos": 78
+          },
+          "intermediate": {
+            "n": 1694,
+            "n_pos": 388
+          },
+          "high": {
+            "n": 632,
+            "n_pos": 343
+          }
+        }
+      }
+    },
+    "aux_ecg_page": null
+  },
+  "calibration_check": {
+    "omi": {
+      "val_clean": {
+        "n": 741,
+        "n_pos": 82,
+        "observed_rate": 0.1106612685560054,
+        "mean_predicted": 0.10671061459963056,
+        "recalibration": {
+          "a": 0.9677257708237003,
+          "b": 0.009660152550109657
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9024390243902439,
+            "specificity": 0.6813353566009105
+          },
+          "spec90": {
+            "sensitivity": 0.5609756097560976,
+            "specificity": 0.9028831562974203
+          },
+          "n_pos": 82,
+          "n_neg": 659,
+          "bands": {
+            "low": {
+              "n": 457,
+              "n_pos": 8
+            },
+            "intermediate": {
+              "n": 174,
+              "n_pos": 28
+            },
+            "high": {
+              "n": 110,
+              "n_pos": 46
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9024390243902439
+      },
+      "val_photo": {
+        "n": 741,
+        "n_pos": 82,
+        "observed_rate": 0.1106612685560054,
+        "mean_predicted": 0.11462775654834521,
+        "recalibration": {
+          "a": 1.0082823155073968,
+          "b": -0.04255390225291
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9146341463414634,
+            "specificity": 0.6479514415781487
+          },
+          "spec90": {
+            "sensitivity": 0.5975609756097561,
+            "specificity": 0.8952959028831563
+          },
+          "n_pos": 82,
+          "n_neg": 659,
+          "bands": {
+            "low": {
+              "n": 434,
+              "n_pos": 7
+            },
+            "intermediate": {
+              "n": 189,
+              "n_pos": 26
+            },
+            "high": {
+              "n": 118,
+              "n_pos": 49
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9146341463414634
+      },
+      "test_clean": {
+        "n": 793,
+        "n_pos": 87,
+        "observed_rate": 0.10970996216897856,
+        "mean_predicted": 0.10058659969546266,
+        "recalibration": {
+          "a": 1.3315811090994394,
+          "b": 0.5775387468853732
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9770114942528736,
+            "specificity": 0.7025495750708215
+          },
+          "spec90": {
+            "sensitivity": 0.6781609195402298,
+            "specificity": 0.9192634560906515
+          },
+          "n_pos": 87,
+          "n_neg": 706,
+          "bands": {
+            "low": {
+              "n": 498,
+              "n_pos": 2
+            },
+            "intermediate": {
+              "n": 179,
+              "n_pos": 26
+            },
+            "high": {
+              "n": 116,
+              "n_pos": 59
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9770114942528736
+      },
+      "test_photo": {
+        "n": 793,
+        "n_pos": 87,
+        "observed_rate": 0.10970996216897856,
+        "mean_predicted": 0.10930719624879824,
+        "recalibration": {
+          "a": 1.2652874008368862,
+          "b": 0.341458612769137
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9540229885057471,
+            "specificity": 0.6628895184135978
+          },
+          "spec90": {
+            "sensitivity": 0.6666666666666666,
+            "specificity": 0.9036827195467422
+          },
+          "n_pos": 87,
+          "n_neg": 706,
+          "bands": {
+            "low": {
+              "n": 472,
+              "n_pos": 4
+            },
+            "intermediate": {
+              "n": 195,
+              "n_pos": 25
+            },
+            "high": {
+              "n": 126,
+              "n_pos": 58
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9540229885057471
+      },
+      "test_varied": {
+        "n": 793,
+        "n_pos": 87,
+        "observed_rate": 0.10970996216897856,
+        "mean_predicted": 0.11323903582324653,
+        "recalibration": {
+          "a": 1.0770709846177065,
+          "b": 0.05870438925372845
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9195402298850575,
+            "specificity": 0.6218130311614731
+          },
+          "spec90": {
+            "sensitivity": 0.632183908045977,
+            "specificity": 0.9022662889518414
+          },
+          "n_pos": 87,
+          "n_neg": 706,
+          "bands": {
+            "low": {
+              "n": 446,
+              "n_pos": 7
+            },
+            "intermediate": {
+              "n": 223,
+              "n_pos": 25
+            },
+            "high": {
+              "n": 124,
+              "n_pos": 55
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9195402298850575
+      }
+    },
+    "af_risk_1y": {
+      "val_clean": {
+        "n": 4702,
+        "n_pos": 200,
+        "observed_rate": 0.04253509145044662,
+        "mean_predicted": 0.04283452543788358,
+        "recalibration": {
+          "a": 1.0162373409088603,
+          "b": 0.03705630822929651
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.915,
+            "specificity": 0.33607285650821855
+          },
+          "spec90": {
+            "sensitivity": 0.365,
+            "specificity": 0.8989338071968014
+          },
+          "n_pos": 200,
+          "n_neg": 4502,
+          "bands": {
+            "low": {
+              "n": 1530,
+              "n_pos": 17
+            },
+            "intermediate": {
+              "n": 2644,
+              "n_pos": 110
+            },
+            "high": {
+              "n": 528,
+              "n_pos": 73
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.915
+      },
+      "val_photo": {
+        "n": 4702,
+        "n_pos": 200,
+        "observed_rate": 0.04253509145044662,
+        "mean_predicted": 0.04223593813695699,
+        "recalibration": {
+          "a": 0.9780021316684963,
+          "b": -0.053621441580418594
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9,
+            "specificity": 0.32407818747223455
+          },
+          "spec90": {
+            "sensitivity": 0.35,
+            "specificity": 0.9029320302087961
+          },
+          "n_pos": 200,
+          "n_neg": 4502,
+          "bands": {
+            "low": {
+              "n": 1479,
+              "n_pos": 20
+            },
+            "intermediate": {
+              "n": 2716,
+              "n_pos": 110
+            },
+            "high": {
+              "n": 507,
+              "n_pos": 70
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9
+      },
+      "test_clean": {
+        "n": 4783,
+        "n_pos": 163,
+        "observed_rate": 0.034079029897553834,
+        "mean_predicted": 0.04115983856162268,
+        "recalibration": {
+          "a": 0.9559249410250585,
+          "b": -0.32795324812599924
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8895705521472392,
+            "specificity": 0.3357142857142857
+          },
+          "spec90": {
+            "sensitivity": 0.3374233128834356,
+            "specificity": 0.9006493506493507
+          },
+          "n_pos": 163,
+          "n_neg": 4620,
+          "bands": {
+            "low": {
+              "n": 1569,
+              "n_pos": 18
+            },
+            "intermediate": {
+              "n": 2700,
+              "n_pos": 90
+            },
+            "high": {
+              "n": 514,
+              "n_pos": 55
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8895705521472392
+      },
+      "test_photo": {
+        "n": 4783,
+        "n_pos": 163,
+        "observed_rate": 0.034079029897553834,
+        "mean_predicted": 0.041137091131533556,
+        "recalibration": {
+          "a": 0.9566564824284667,
+          "b": -0.3254319524188696
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9079754601226994,
+            "specificity": 0.33744588744588744
+          },
+          "spec90": {
+            "sensitivity": 0.31901840490797545,
+            "specificity": 0.9032467532467533
+          },
+          "n_pos": 163,
+          "n_neg": 4620,
+          "bands": {
+            "low": {
+              "n": 1574,
+              "n_pos": 15
+            },
+            "intermediate": {
+              "n": 2710,
+              "n_pos": 96
+            },
+            "high": {
+              "n": 499,
+              "n_pos": 52
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9079754601226994
+      },
+      "test_varied": {
+        "n": 4783,
+        "n_pos": 163,
+        "observed_rate": 0.034079029897553834,
+        "mean_predicted": 0.04545874331989057,
+        "recalibration": {
+          "a": 0.9913064216895328,
+          "b": -0.33347212504779744
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.950920245398773,
+            "specificity": 0.233982683982684
+          },
+          "spec90": {
+            "sensitivity": 0.31901840490797545,
+            "specificity": 0.8911255411255411
+          },
+          "n_pos": 163,
+          "n_neg": 4620,
+          "bands": {
+            "low": {
+              "n": 1089,
+              "n_pos": 8
+            },
+            "intermediate": {
+              "n": 3139,
+              "n_pos": 103
+            },
+            "high": {
+              "n": 555,
+              "n_pos": 52
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.950920245398773
+      }
+    },
+    "af_risk_5y": {
+      "val_clean": {
+        "n": 1410,
+        "n_pos": 218,
+        "observed_rate": 0.15460992907801419,
+        "mean_predicted": 0.15234367787479586,
+        "recalibration": {
+          "a": 1.0247807653049819,
+          "b": 0.05676432694284084
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8990825688073395,
+            "specificity": 0.35822147651006714
+          },
+          "spec90": {
+            "sensitivity": 0.4036697247706422,
+            "specificity": 0.9010067114093959
+          },
+          "n_pos": 218,
+          "n_neg": 1192,
+          "bands": {
+            "low": {
+              "n": 449,
+              "n_pos": 22
+            },
+            "intermediate": {
+              "n": 755,
+              "n_pos": 108
+            },
+            "high": {
+              "n": 206,
+              "n_pos": 88
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8990825688073395
+      },
+      "val_photo": {
+        "n": 1410,
+        "n_pos": 218,
+        "observed_rate": 0.15460992907801419,
+        "mean_predicted": 0.1568811006965904,
+        "recalibration": {
+          "a": 0.9695225690042448,
+          "b": -0.06432077318833529
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.908256880733945,
+            "specificity": 0.3263422818791946
+          },
+          "spec90": {
+            "sensitivity": 0.38990825688073394,
+            "specificity": 0.8942953020134228
+          },
+          "n_pos": 218,
+          "n_neg": 1192,
+          "bands": {
+            "low": {
+              "n": 409,
+              "n_pos": 20
+            },
+            "intermediate": {
+              "n": 790,
+              "n_pos": 113
+            },
+            "high": {
+              "n": 211,
+              "n_pos": 85
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.908256880733945
+      },
+      "test_clean": {
+        "n": 1378,
+        "n_pos": 164,
+        "observed_rate": 0.11901306240928883,
+        "mean_predicted": 0.1414730129862522,
+        "recalibration": {
+          "a": 1.001282818827254,
+          "b": -0.21974804871251674
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8841463414634146,
+            "specificity": 0.3599670510708402
+          },
+          "spec90": {
+            "sensitivity": 0.3231707317073171,
+            "specificity": 0.9151565074135091
+          },
+          "n_pos": 164,
+          "n_neg": 1214,
+          "bands": {
+            "low": {
+              "n": 456,
+              "n_pos": 19
+            },
+            "intermediate": {
+              "n": 766,
+              "n_pos": 92
+            },
+            "high": {
+              "n": 156,
+              "n_pos": 53
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8841463414634146
+      },
+      "test_photo": {
+        "n": 1378,
+        "n_pos": 164,
+        "observed_rate": 0.11901306240928883,
+        "mean_predicted": 0.1456299394539506,
+        "recalibration": {
+          "a": 0.9868823860260096,
+          "b": -0.28010405679757944
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9085365853658537,
+            "specificity": 0.34102141680395387
+          },
+          "spec90": {
+            "sensitivity": 0.3231707317073171,
+            "specificity": 0.9102141680395387
+          },
+          "n_pos": 164,
+          "n_neg": 1214,
+          "bands": {
+            "low": {
+              "n": 429,
+              "n_pos": 15
+            },
+            "intermediate": {
+              "n": 787,
+              "n_pos": 96
+            },
+            "high": {
+              "n": 162,
+              "n_pos": 53
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9085365853658537
+      },
+      "test_varied": {
+        "n": 1378,
+        "n_pos": 164,
+        "observed_rate": 0.11901306240928883,
+        "mean_predicted": 0.16644672192246326,
+        "recalibration": {
+          "a": 0.8910071747276617,
+          "b": -0.5804230544182589
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9207317073170732,
+            "specificity": 0.23476112026359144
+          },
+          "spec90": {
+            "sensitivity": 0.3719512195121951,
+            "specificity": 0.872322899505766
+          },
+          "n_pos": 164,
+          "n_neg": 1214,
+          "bands": {
+            "low": {
+              "n": 298,
+              "n_pos": 13
+            },
+            "intermediate": {
+              "n": 864,
+              "n_pos": 90
+            },
+            "high": {
+              "n": 216,
+              "n_pos": 61
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9207317073170732
+      }
+    },
+    "acute_mi": {
+      "val_clean": {
+        "n": 1729,
+        "n_pos": 263,
+        "observed_rate": 0.15211104684788895,
+        "mean_predicted": 0.15207694138405886,
+        "recalibration": {
+          "a": 1.0091597212530943,
+          "b": 0.01132455181450398
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9049429657794676,
+            "specificity": 0.650068212824011
+          },
+          "spec90": {
+            "sensitivity": 0.7072243346007605,
+            "specificity": 0.9065484311050478
+          },
+          "n_pos": 263,
+          "n_neg": 1466,
+          "bands": {
+            "low": {
+              "n": 978,
+              "n_pos": 25
+            },
+            "intermediate": {
+              "n": 428,
+              "n_pos": 52
+            },
+            "high": {
+              "n": 323,
+              "n_pos": 186
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9049429657794676
+      },
+      "val_photo": {
+        "n": 1729,
+        "n_pos": 263,
+        "observed_rate": 0.15211104684788895,
+        "mean_predicted": 0.15214495175970727,
+        "recalibration": {
+          "a": 0.9825672087351761,
+          "b": -0.020843174821276733
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9011406844106464,
+            "specificity": 0.6609822646657572
+          },
+          "spec90": {
+            "sensitivity": 0.6958174904942965,
+            "specificity": 0.902455661664393
+          },
+          "n_pos": 263,
+          "n_neg": 1466,
+          "bands": {
+            "low": {
+              "n": 995,
+              "n_pos": 26
+            },
+            "intermediate": {
+              "n": 408,
+              "n_pos": 54
+            },
+            "high": {
+              "n": 326,
+              "n_pos": 183
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9011406844106464
+      },
+      "test_clean": {
+        "n": 1794,
+        "n_pos": 283,
+        "observed_rate": 0.15774804905239687,
+        "mean_predicted": 0.14868232617482072,
+        "recalibration": {
+          "a": 0.9554933546977847,
+          "b": 0.052934977154749596
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8621908127208481,
+            "specificity": 0.6631369953673064
+          },
+          "spec90": {
+            "sensitivity": 0.657243816254417,
+            "specificity": 0.9073461283917935
+          },
+          "n_pos": 283,
+          "n_neg": 1511,
+          "bands": {
+            "low": {
+              "n": 1041,
+              "n_pos": 39
+            },
+            "intermediate": {
+              "n": 427,
+              "n_pos": 58
+            },
+            "high": {
+              "n": 326,
+              "n_pos": 186
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8621908127208481
+      },
+      "test_photo": {
+        "n": 1794,
+        "n_pos": 283,
+        "observed_rate": 0.15774804905239687,
+        "mean_predicted": 0.14965227912098536,
+        "recalibration": {
+          "a": 0.9355604413757616,
+          "b": 0.017682763345014507
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8586572438162544,
+            "specificity": 0.671078755790867
+          },
+          "spec90": {
+            "sensitivity": 0.6713780918727915,
+            "specificity": 0.9060225016545335
+          },
+          "n_pos": 283,
+          "n_neg": 1511,
+          "bands": {
+            "low": {
+              "n": 1054,
+              "n_pos": 40
+            },
+            "intermediate": {
+              "n": 408,
+              "n_pos": 53
+            },
+            "high": {
+              "n": 332,
+              "n_pos": 190
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8586572438162544
+      },
+      "test_varied": {
+        "n": 1794,
+        "n_pos": 283,
+        "observed_rate": 0.15774804905239687,
+        "mean_predicted": 0.14822789529568928,
+        "recalibration": {
+          "a": 0.8397701167282748,
+          "b": -0.10010803788010847
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.833922261484099,
+            "specificity": 0.6373262739907346
+          },
+          "spec90": {
+            "sensitivity": 0.5936395759717314,
+            "specificity": 0.9060225016545335
+          },
+          "n_pos": 283,
+          "n_neg": 1511,
+          "bands": {
+            "low": {
+              "n": 1010,
+              "n_pos": 47
+            },
+            "intermediate": {
+              "n": 474,
+              "n_pos": 68
+            },
+            "high": {
+              "n": 310,
+              "n_pos": 168
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.833922261484099
+      }
+    },
+    "acute_mi_pattern": {
+      "val_clean": {
+        "n": 1812,
+        "n_pos": 11,
+        "observed_rate": 0.006070640176600441,
+        "mean_predicted": 0.005775198297477775,
+        "recalibration": {
+          "a": 0.9393911510884146,
+          "b": -0.08527416354196227
+        },
+        "at_thresholds": null,
+        "sensitivity_at_low_cut": null
+      },
+      "val_photo": {
+        "n": 1812,
+        "n_pos": 11,
+        "observed_rate": 0.006070640176600441,
+        "mean_predicted": 0.006411005810120516,
+        "recalibration": {
+          "a": 0.9185760974564666,
+          "b": -0.2787498647666995
+        },
+        "at_thresholds": null,
+        "sensitivity_at_low_cut": null
+      },
+      "test_clean": {
+        "n": 1824,
+        "n_pos": 14,
+        "observed_rate": 0.007675438596491228,
+        "mean_predicted": 0.005826148550821594,
+        "recalibration": {
+          "a": 0.8126737144580725,
+          "b": -0.19815569933573762
+        },
+        "at_thresholds": null,
+        "sensitivity_at_low_cut": null
+      },
+      "test_photo": {
+        "n": 1824,
+        "n_pos": 14,
+        "observed_rate": 0.007675438596491228,
+        "mean_predicted": 0.006712909638494761,
+        "recalibration": {
+          "a": 0.781836735877858,
+          "b": -0.4861852278856933
+        },
+        "at_thresholds": null,
+        "sensitivity_at_low_cut": null
+      },
+      "test_varied": {
+        "n": 1824,
+        "n_pos": 14,
+        "observed_rate": 0.007675438596491228,
+        "mean_predicted": 0.00680443068762997,
+        "recalibration": {
+          "a": 0.8065897482045749,
+          "b": -0.4584546540581931
+        },
+        "at_thresholds": null,
+        "sensitivity_at_low_cut": null
+      }
+    },
+    "mi_any": {
+      "val_clean": {
+        "n": 2033,
+        "n_pos": 390,
+        "observed_rate": 0.19183472700442694,
+        "mean_predicted": 0.1869564581856256,
+        "recalibration": {
+          "a": 1.0059548193494043,
+          "b": 0.08911754486425494
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8871794871794871,
+            "specificity": 0.9080949482653682
+          },
+          "spec90": {
+            "sensitivity": 0.8743589743589744,
+            "specificity": 0.9111381618989653
+          },
+          "n_pos": 390,
+          "n_neg": 1643,
+          "bands": {
+            "low": {
+              "n": 1536,
+              "n_pos": 44
+            },
+            "intermediate": {
+              "n": 10,
+              "n_pos": 5
+            },
+            "high": {
+              "n": 487,
+              "n_pos": 341
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8871794871794871
+      },
+      "val_photo": {
+        "n": 2033,
+        "n_pos": 390,
+        "observed_rate": 0.19183472700442694,
+        "mean_predicted": 0.19671394777654638,
+        "recalibration": {
+          "a": 0.9843927718623904,
+          "b": -0.08958076637649226
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8871794871794871,
+            "specificity": 0.8800973828362751
+          },
+          "spec90": {
+            "sensitivity": 0.8794871794871795,
+            "specificity": 0.8825319537431527
+          },
+          "n_pos": 390,
+          "n_neg": 1643,
+          "bands": {
+            "low": {
+              "n": 1490,
+              "n_pos": 44
+            },
+            "intermediate": {
+              "n": 7,
+              "n_pos": 3
+            },
+            "high": {
+              "n": 536,
+              "n_pos": 343
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8871794871794871
+      },
+      "test_clean": {
+        "n": 2039,
+        "n_pos": 391,
+        "observed_rate": 0.19176066699362432,
+        "mean_predicted": 0.17897889155786936,
+        "recalibration": {
+          "a": 1.0037697060863804,
+          "b": 0.21473839762621738
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8593350383631714,
+            "specificity": 0.9035194174757282
+          },
+          "spec90": {
+            "sensitivity": 0.8491048593350383,
+            "specificity": 0.9077669902912622
+          },
+          "n_pos": 391,
+          "n_neg": 1648,
+          "bands": {
+            "low": {
+              "n": 1544,
+              "n_pos": 55
+            },
+            "intermediate": {
+              "n": 11,
+              "n_pos": 4
+            },
+            "high": {
+              "n": 484,
+              "n_pos": 332
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8593350383631714
+      },
+      "test_photo": {
+        "n": 2039,
+        "n_pos": 391,
+        "observed_rate": 0.19176066699362432,
+        "mean_predicted": 0.194215220676376,
+        "recalibration": {
+          "a": 0.9393881737897922,
+          "b": -0.08272462848044615
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8721227621483376,
+            "specificity": 0.8671116504854369
+          },
+          "spec90": {
+            "sensitivity": 0.8695652173913043,
+            "specificity": 0.8725728155339806
+          },
+          "n_pos": 391,
+          "n_neg": 1648,
+          "bands": {
+            "low": {
+              "n": 1479,
+              "n_pos": 50
+            },
+            "intermediate": {
+              "n": 10,
+              "n_pos": 1
+            },
+            "high": {
+              "n": 550,
+              "n_pos": 340
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8721227621483376
+      },
+      "test_varied": {
+        "n": 2039,
+        "n_pos": 391,
+        "observed_rate": 0.19176066699362432,
+        "mean_predicted": 0.19358428718096818,
+        "recalibration": {
+          "a": 0.9425922307604881,
+          "b": -0.07065717170396546
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8439897698209718,
+            "specificity": 0.8531553398058253
+          },
+          "spec90": {
+            "sensitivity": 0.8337595907928389,
+            "specificity": 0.8574029126213593
+          },
+          "n_pos": 391,
+          "n_neg": 1648,
+          "bands": {
+            "low": {
+              "n": 1467,
+              "n_pos": 61
+            },
+            "intermediate": {
+              "n": 11,
+              "n_pos": 4
+            },
+            "high": {
+              "n": 561,
+              "n_pos": 326
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8439897698209718
+      }
+    },
+    "ischemic_sttc": {
+      "val_clean": {
+        "n": 2179,
+        "n_pos": 274,
+        "observed_rate": 0.12574575493345572,
+        "mean_predicted": 0.12496951440050072,
+        "recalibration": {
+          "a": 0.9893179503819413,
+          "b": 0.0059381033161054475
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8795620437956204,
+            "specificity": 0.899737532808399
+          },
+          "spec90": {
+            "sensitivity": 0.8795620437956204,
+            "specificity": 0.899737532808399
+          },
+          "n_pos": 274,
+          "n_neg": 1905,
+          "bands": {
+            "low": {
+              "n": 1747,
+              "n_pos": 33
+            },
+            "intermediate": {
+              "n": 0,
+              "n_pos": 0
+            },
+            "high": {
+              "n": 432,
+              "n_pos": 241
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8795620437956204
+      },
+      "val_photo": {
+        "n": 2179,
+        "n_pos": 274,
+        "observed_rate": 0.12574575493345572,
+        "mean_predicted": 0.12652236757589383,
+        "recalibration": {
+          "a": 0.9956321858934716,
+          "b": -0.02005455762941155
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8941605839416058,
+            "specificity": 0.899737532808399
+          },
+          "spec90": {
+            "sensitivity": 0.8941605839416058,
+            "specificity": 0.8986876640419947
+          },
+          "n_pos": 274,
+          "n_neg": 1905,
+          "bands": {
+            "low": {
+              "n": 1741,
+              "n_pos": 29
+            },
+            "intermediate": {
+              "n": 2,
+              "n_pos": 0
+            },
+            "high": {
+              "n": 436,
+              "n_pos": 245
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8941605839416058
+      },
+      "test_clean": {
+        "n": 2198,
+        "n_pos": 273,
+        "observed_rate": 0.12420382165605096,
+        "mean_predicted": 0.12611250361264814,
+        "recalibration": {
+          "a": 0.9428569206543023,
+          "b": -0.09112805538326052
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8571428571428571,
+            "specificity": 0.9085714285714286
+          },
+          "spec90": {
+            "sensitivity": 0.8608058608058609,
+            "specificity": 0.9085714285714286
+          },
+          "n_pos": 273,
+          "n_neg": 1925,
+          "bands": {
+            "low": {
+              "n": 1787,
+              "n_pos": 38
+            },
+            "intermediate": {
+              "n": 1,
+              "n_pos": 1
+            },
+            "high": {
+              "n": 410,
+              "n_pos": 234
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8608058608058609
+      },
+      "test_photo": {
+        "n": 2198,
+        "n_pos": 273,
+        "observed_rate": 0.12420382165605096,
+        "mean_predicted": 0.12234748990733217,
+        "recalibration": {
+          "a": 0.9617556910231461,
+          "b": 0.0010837192942871887
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8608058608058609,
+            "specificity": 0.9054545454545454
+          },
+          "spec90": {
+            "sensitivity": 0.8608058608058609,
+            "specificity": 0.9054545454545454
+          },
+          "n_pos": 273,
+          "n_neg": 1925,
+          "bands": {
+            "low": {
+              "n": 1781,
+              "n_pos": 38
+            },
+            "intermediate": {
+              "n": 0,
+              "n_pos": 0
+            },
+            "high": {
+              "n": 417,
+              "n_pos": 235
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8608058608058609
+      },
+      "test_varied": {
+        "n": 2198,
+        "n_pos": 273,
+        "observed_rate": 0.12420382165605096,
+        "mean_predicted": 0.12255388100982477,
+        "recalibration": {
+          "a": 0.9616681617042901,
+          "b": -0.007256647352740231
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8388278388278388,
+            "specificity": 0.9038961038961039
+          },
+          "spec90": {
+            "sensitivity": 0.8388278388278388,
+            "specificity": 0.9033766233766234
+          },
+          "n_pos": 273,
+          "n_neg": 1925,
+          "bands": {
+            "low": {
+              "n": 1783,
+              "n_pos": 44
+            },
+            "intermediate": {
+              "n": 1,
+              "n_pos": 0
+            },
+            "high": {
+              "n": 414,
+              "n_pos": 229
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8388278388278388
+      }
+    },
+    "lvh": {
+      "val_clean": {
+        "n": 2103,
+        "n_pos": 163,
+        "observed_rate": 0.07750832144555397,
+        "mean_predicted": 0.07409149909013349,
+        "recalibration": {
+          "a": 1.0261555469513466,
+          "b": 0.1294289571095968
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9202453987730062,
+            "specificity": 0.8577319587628865
+          },
+          "spec90": {
+            "sensitivity": 0.8404907975460123,
+            "specificity": 0.9097938144329897
+          },
+          "n_pos": 163,
+          "n_neg": 1940,
+          "bands": {
+            "low": {
+              "n": 1677,
+              "n_pos": 13
+            },
+            "intermediate": {
+              "n": 114,
+              "n_pos": 13
+            },
+            "high": {
+              "n": 312,
+              "n_pos": 137
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9202453987730062
+      },
+      "val_photo": {
+        "n": 2103,
+        "n_pos": 163,
+        "observed_rate": 0.07750832144555397,
+        "mean_predicted": 0.08092606693381892,
+        "recalibration": {
+          "a": 0.9619797962153199,
+          "b": -0.13410823910934067
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8957055214723927,
+            "specificity": 0.8288659793814434
+          },
+          "spec90": {
+            "sensitivity": 0.852760736196319,
+            "specificity": 0.8891752577319587
+          },
+          "n_pos": 163,
+          "n_neg": 1940,
+          "bands": {
+            "low": {
+              "n": 1625,
+              "n_pos": 17
+            },
+            "intermediate": {
+              "n": 124,
+              "n_pos": 7
+            },
+            "high": {
+              "n": 354,
+              "n_pos": 139
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8957055214723927
+      },
+      "test_clean": {
+        "n": 2136,
+        "n_pos": 177,
+        "observed_rate": 0.08286516853932584,
+        "mean_predicted": 0.07694248361787509,
+        "recalibration": {
+          "a": 0.9262639657380257,
+          "b": 0.04337170931617429
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9096045197740112,
+            "specificity": 0.8494129657988769
+          },
+          "spec90": {
+            "sensitivity": 0.8022598870056498,
+            "specificity": 0.9055640632976009
+          },
+          "n_pos": 177,
+          "n_neg": 1959,
+          "bands": {
+            "low": {
+              "n": 1680,
+              "n_pos": 16
+            },
+            "intermediate": {
+              "n": 129,
+              "n_pos": 19
+            },
+            "high": {
+              "n": 327,
+              "n_pos": 142
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9096045197740112
+      },
+      "test_photo": {
+        "n": 2136,
+        "n_pos": 177,
+        "observed_rate": 0.08286516853932584,
+        "mean_predicted": 0.07825163397390686,
+        "recalibration": {
+          "a": 0.8930932338681071,
+          "b": -0.055959214631837284
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.847457627118644,
+            "specificity": 0.8269525267993875
+          },
+          "spec90": {
+            "sensitivity": 0.7966101694915254,
+            "specificity": 0.8917815211842777
+          },
+          "n_pos": 177,
+          "n_neg": 1959,
+          "bands": {
+            "low": {
+              "n": 1647,
+              "n_pos": 27
+            },
+            "intermediate": {
+              "n": 136,
+              "n_pos": 9
+            },
+            "high": {
+              "n": 353,
+              "n_pos": 141
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.847457627118644
+      },
+      "test_varied": {
+        "n": 2136,
+        "n_pos": 177,
+        "observed_rate": 0.08286516853932584,
+        "mean_predicted": 0.07868891395828395,
+        "recalibration": {
+          "a": 0.7839831448618482,
+          "b": -0.2514206126419909
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8418079096045198,
+            "specificity": 0.809086268504339
+          },
+          "spec90": {
+            "sensitivity": 0.7570621468926554,
+            "specificity": 0.8749361919346605
+          },
+          "n_pos": 177,
+          "n_neg": 1959,
+          "bands": {
+            "low": {
+              "n": 1613,
+              "n_pos": 28
+            },
+            "intermediate": {
+              "n": 144,
+              "n_pos": 15
+            },
+            "high": {
+              "n": 379,
+              "n_pos": 134
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8418079096045198
+      }
+    },
+    "low_voltage": {
+      "val_clean": {
+        "n": 2183,
+        "n_pos": 19,
+        "observed_rate": 0.008703618873110398,
+        "mean_predicted": 0.00965405605994824,
+        "recalibration": {
+          "a": 1.0556044507321072,
+          "b": 0.0965200274035718
+        },
+        "at_thresholds": null,
+        "sensitivity_at_low_cut": null
+      },
+      "val_photo": {
+        "n": 2183,
+        "n_pos": 19,
+        "observed_rate": 0.008703618873110398,
+        "mean_predicted": 0.007774009046757109,
+        "recalibration": {
+          "a": 0.8949272630684197,
+          "b": -0.29542268531676275
+        },
+        "at_thresholds": null,
+        "sensitivity_at_low_cut": null
+      },
+      "test_clean": {
+        "n": 2198,
+        "n_pos": 18,
+        "observed_rate": 0.00818926296633303,
+        "mean_predicted": 0.009696139541850795,
+        "recalibration": {
+          "a": 1.209946100394207,
+          "b": 0.540655722264197
+        },
+        "at_thresholds": null,
+        "sensitivity_at_low_cut": null
+      },
+      "test_photo": {
+        "n": 2198,
+        "n_pos": 18,
+        "observed_rate": 0.00818926296633303,
+        "mean_predicted": 0.007367294660769108,
+        "recalibration": {
+          "a": 1.0780543006271832,
+          "b": 0.42101572811611554
+        },
+        "at_thresholds": null,
+        "sensitivity_at_low_cut": null
+      },
+      "test_varied": {
+        "n": 2198,
+        "n_pos": 18,
+        "observed_rate": 0.00818926296633303,
+        "mean_predicted": 0.009237356202630904,
+        "recalibration": {
+          "a": 1.0972374243447187,
+          "b": 0.22962704047684834
+        },
+        "at_thresholds": null,
+        "sensitivity_at_low_cut": null
+      }
+    },
+    "afib_flutter": {
+      "val_clean": {
+        "n": 7089,
+        "n_pos": 357,
+        "observed_rate": 0.050359712230215826,
+        "mean_predicted": 0.04989332804561581,
+        "recalibration": {
+          "a": 0.9747295806089067,
+          "b": 0.01977179679903429
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9047619047619048,
+            "specificity": 0.9882650029708854
+          },
+          "spec90": {
+            "sensitivity": 0.9747899159663865,
+            "specificity": 0.9141414141414141
+          },
+          "n_pos": 357,
+          "n_neg": 6732,
+          "bands": {
+            "low": {
+              "n": 6163,
+              "n_pos": 9
+            },
+            "intermediate": {
+              "n": 524,
+              "n_pos": 25
+            },
+            "high": {
+              "n": 402,
+              "n_pos": 323
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9747899159663865
+      },
+      "val_photo": {
+        "n": 7089,
+        "n_pos": 357,
+        "observed_rate": 0.050359712230215826,
+        "mean_predicted": 0.05082953366732533,
+        "recalibration": {
+          "a": 1.0104134741445376,
+          "b": -0.0266423465100063
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8991596638655462,
+            "specificity": 0.9849970291146761
+          },
+          "spec90": {
+            "sensitivity": 0.9803921568627451,
+            "specificity": 0.887106357694593
+          },
+          "n_pos": 357,
+          "n_neg": 6732,
+          "bands": {
+            "low": {
+              "n": 5979,
+              "n_pos": 7
+            },
+            "intermediate": {
+              "n": 688,
+              "n_pos": 29
+            },
+            "high": {
+              "n": 422,
+              "n_pos": 321
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9803921568627451
+      },
+      "test_clean": {
+        "n": 7188,
+        "n_pos": 361,
+        "observed_rate": 0.050222593210907066,
+        "mean_predicted": 0.04780553129040491,
+        "recalibration": {
+          "a": 0.8986475302195958,
+          "b": 0.07896168833709893
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8559556786703602,
+            "specificity": 0.9884282993994434
+          },
+          "spec90": {
+            "sensitivity": 0.9473684210526315,
+            "specificity": 0.9137249157755969
+          },
+          "n_pos": 361,
+          "n_neg": 6827,
+          "bands": {
+            "low": {
+              "n": 6257,
+              "n_pos": 19
+            },
+            "intermediate": {
+              "n": 543,
+              "n_pos": 33
+            },
+            "high": {
+              "n": 388,
+              "n_pos": 309
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9473684210526315
+      },
+      "test_photo": {
+        "n": 7188,
+        "n_pos": 361,
+        "observed_rate": 0.050222593210907066,
+        "mean_predicted": 0.0500173798798524,
+        "recalibration": {
+          "a": 0.8965560448164849,
+          "b": -0.10165398764876521
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8642659279778393,
+            "specificity": 0.9841804599384796
+          },
+          "spec90": {
+            "sensitivity": 0.9473684210526315,
+            "specificity": 0.8857477662223524
+          },
+          "n_pos": 361,
+          "n_neg": 6827,
+          "bands": {
+            "low": {
+              "n": 6066,
+              "n_pos": 19
+            },
+            "intermediate": {
+              "n": 702,
+              "n_pos": 30
+            },
+            "high": {
+              "n": 420,
+              "n_pos": 312
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9473684210526315
+      },
+      "test_varied": {
+        "n": 7188,
+        "n_pos": 361,
+        "observed_rate": 0.050222593210907066,
+        "mean_predicted": 0.050506565625734294,
+        "recalibration": {
+          "a": 0.8822452951927727,
+          "b": -0.16105732459042787
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8476454293628809,
+            "specificity": 0.9831551193789366
+          },
+          "spec90": {
+            "sensitivity": 0.9362880886426593,
+            "specificity": 0.858795957228651
+          },
+          "n_pos": 361,
+          "n_neg": 6827,
+          "bands": {
+            "low": {
+              "n": 5886,
+              "n_pos": 23
+            },
+            "intermediate": {
+              "n": 881,
+              "n_pos": 32
+            },
+            "high": {
+              "n": 421,
+              "n_pos": 306
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9362880886426593
+      }
+    },
+    "lbbb": {
+      "val_clean": {
+        "n": 2183,
+        "n_pos": 54,
+        "observed_rate": 0.024736601007787448,
+        "mean_predicted": 0.023358098984675935,
+        "recalibration": {
+          "a": 0.9722563883769548,
+          "b": 0.17197795588940057
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8703703703703703,
+            "specificity": 0.9938938468764679
+          },
+          "spec90": {
+            "sensitivity": 0.9629629629629629,
+            "specificity": 0.9333020197275717
+          },
+          "n_pos": 54,
+          "n_neg": 2129,
+          "bands": {
+            "low": {
+              "n": 1989,
+              "n_pos": 2
+            },
+            "intermediate": {
+              "n": 134,
+              "n_pos": 5
+            },
+            "high": {
+              "n": 60,
+              "n_pos": 47
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9629629629629629
+      },
+      "val_photo": {
+        "n": 2183,
+        "n_pos": 54,
+        "observed_rate": 0.024736601007787448,
+        "mean_predicted": 0.02611965141747085,
+        "recalibration": {
+          "a": 0.9814354868482154,
+          "b": -0.23970268559649544
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9074074074074074,
+            "specificity": 0.9920150305307656
+          },
+          "spec90": {
+            "sensitivity": 0.9629629629629629,
+            "specificity": 0.8684828558008455
+          },
+          "n_pos": 54,
+          "n_neg": 2129,
+          "bands": {
+            "low": {
+              "n": 1851,
+              "n_pos": 2
+            },
+            "intermediate": {
+              "n": 266,
+              "n_pos": 3
+            },
+            "high": {
+              "n": 66,
+              "n_pos": 49
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9629629629629629
+      },
+      "test_clean": {
+        "n": 2198,
+        "n_pos": 54,
+        "observed_rate": 0.02456778889899909,
+        "mean_predicted": 0.02384309125933277,
+        "recalibration": {
+          "a": 1.0241600502392003,
+          "b": 0.18401637487958844
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9259259259259259,
+            "specificity": 0.9953358208955224
+          },
+          "spec90": {
+            "sensitivity": 1.0,
+            "specificity": 0.9277052238805971
+          },
+          "n_pos": 54,
+          "n_neg": 2144,
+          "bands": {
+            "low": {
+              "n": 1989,
+              "n_pos": 0
+            },
+            "intermediate": {
+              "n": 149,
+              "n_pos": 4
+            },
+            "high": {
+              "n": 60,
+              "n_pos": 50
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 1.0
+      },
+      "test_photo": {
+        "n": 2198,
+        "n_pos": 54,
+        "observed_rate": 0.02456778889899909,
+        "mean_predicted": 0.026201085147078484,
+        "recalibration": {
+          "a": 0.992304794704887,
+          "b": -0.26635489583851246
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9444444444444444,
+            "specificity": 0.9930037313432836
+          },
+          "spec90": {
+            "sensitivity": 1.0,
+            "specificity": 0.8675373134328358
+          },
+          "n_pos": 54,
+          "n_neg": 2144,
+          "bands": {
+            "low": {
+              "n": 1860,
+              "n_pos": 0
+            },
+            "intermediate": {
+              "n": 272,
+              "n_pos": 3
+            },
+            "high": {
+              "n": 66,
+              "n_pos": 51
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 1.0
+      },
+      "test_varied": {
+        "n": 2198,
+        "n_pos": 54,
+        "observed_rate": 0.02456778889899909,
+        "mean_predicted": 0.02647455425653104,
+        "recalibration": {
+          "a": 1.06001642597538,
+          "b": -0.15261336531344316
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9444444444444444,
+            "specificity": 0.9906716417910447
+          },
+          "spec90": {
+            "sensitivity": 1.0,
+            "specificity": 0.8470149253731343
+          },
+          "n_pos": 54,
+          "n_neg": 2144,
+          "bands": {
+            "low": {
+              "n": 1816,
+              "n_pos": 0
+            },
+            "intermediate": {
+              "n": 311,
+              "n_pos": 3
+            },
+            "high": {
+              "n": 71,
+              "n_pos": 51
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 1.0
+      }
+    },
+    "rbbb": {
+      "val_clean": {
+        "n": 2183,
+        "n_pos": 55,
+        "observed_rate": 0.025194686211635363,
+        "mean_predicted": 0.024679035052190275,
+        "recalibration": {
+          "a": 0.9396693393344971,
+          "b": 0.01299385563137001
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8727272727272727,
+            "specificity": 0.993421052631579
+          },
+          "spec90": {
+            "sensitivity": 1.0,
+            "specificity": 0.9093045112781954
+          },
+          "n_pos": 55,
+          "n_neg": 2128,
+          "bands": {
+            "low": {
+              "n": 1935,
+              "n_pos": 0
+            },
+            "intermediate": {
+              "n": 186,
+              "n_pos": 7
+            },
+            "high": {
+              "n": 62,
+              "n_pos": 48
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 1.0
+      },
+      "val_photo": {
+        "n": 2183,
+        "n_pos": 55,
+        "observed_rate": 0.025194686211635363,
+        "mean_predicted": 0.025720691799113835,
+        "recalibration": {
+          "a": 1.0027294511974125,
+          "b": -0.0645293010492134
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9090909090909091,
+            "specificity": 0.9915413533834586
+          },
+          "spec90": {
+            "sensitivity": 1.0,
+            "specificity": 0.8858082706766918
+          },
+          "n_pos": 55,
+          "n_neg": 2128,
+          "bands": {
+            "low": {
+              "n": 1885,
+              "n_pos": 0
+            },
+            "intermediate": {
+              "n": 230,
+              "n_pos": 5
+            },
+            "high": {
+              "n": 68,
+              "n_pos": 50
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 1.0
+      },
+      "test_clean": {
+        "n": 2198,
+        "n_pos": 54,
+        "observed_rate": 0.02456778889899909,
+        "mean_predicted": 0.027179263468842717,
+        "recalibration": {
+          "a": 0.9990224725592175,
+          "b": -0.4037100236816853
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9444444444444444,
+            "specificity": 0.9911380597014925
+          },
+          "spec90": {
+            "sensitivity": 1.0,
+            "specificity": 0.9249067164179104
+          },
+          "n_pos": 54,
+          "n_neg": 2144,
+          "bands": {
+            "low": {
+              "n": 1983,
+              "n_pos": 0
+            },
+            "intermediate": {
+              "n": 145,
+              "n_pos": 3
+            },
+            "high": {
+              "n": 70,
+              "n_pos": 51
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 1.0
+      },
+      "test_photo": {
+        "n": 2198,
+        "n_pos": 54,
+        "observed_rate": 0.02456778889899909,
+        "mean_predicted": 0.029348661618206026,
+        "recalibration": {
+          "a": 0.9191044693922099,
+          "b": -0.6863036935408662
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9629629629629629,
+            "specificity": 0.9892723880597015
+          },
+          "spec90": {
+            "sensitivity": 1.0,
+            "specificity": 0.8955223880597015
+          },
+          "n_pos": 54,
+          "n_neg": 2144,
+          "bands": {
+            "low": {
+              "n": 1920,
+              "n_pos": 0
+            },
+            "intermediate": {
+              "n": 203,
+              "n_pos": 2
+            },
+            "high": {
+              "n": 75,
+              "n_pos": 52
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 1.0
+      },
+      "test_varied": {
+        "n": 2198,
+        "n_pos": 54,
+        "observed_rate": 0.02456778889899909,
+        "mean_predicted": 0.029688522403215647,
+        "recalibration": {
+          "a": 0.9874797931737557,
+          "b": -0.6231656166356059
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9259259259259259,
+            "specificity": 0.9869402985074627
+          },
+          "spec90": {
+            "sensitivity": 1.0,
+            "specificity": 0.8362873134328358
+          },
+          "n_pos": 54,
+          "n_neg": 2144,
+          "bands": {
+            "low": {
+              "n": 1793,
+              "n_pos": 0
+            },
+            "intermediate": {
+              "n": 327,
+              "n_pos": 4
+            },
+            "high": {
+              "n": 78,
+              "n_pos": 50
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 1.0
+      }
+    },
+    "av_block_1": {
+      "val_clean": {
+        "n": 2159,
+        "n_pos": 80,
+        "observed_rate": 0.037054191755442334,
+        "mean_predicted": 0.034902850222673205,
+        "recalibration": {
+          "a": 1.0539718862418619,
+          "b": 0.18827400423680896
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9375,
+            "specificity": 0.8792688792688793
+          },
+          "spec90": {
+            "sensitivity": 0.9125,
+            "specificity": 0.9148629148629148
+          },
+          "n_pos": 80,
+          "n_neg": 2079,
+          "bands": {
+            "low": {
+              "n": 1833,
+              "n_pos": 5
+            },
+            "intermediate": {
+              "n": 76,
+              "n_pos": 2
+            },
+            "high": {
+              "n": 250,
+              "n_pos": 73
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9375
+      },
+      "val_photo": {
+        "n": 2159,
+        "n_pos": 80,
+        "observed_rate": 0.037054191755442334,
+        "mean_predicted": 0.03921259325359343,
+        "recalibration": {
+          "a": 0.9240636742298626,
+          "b": -0.22169657088099903
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8625,
+            "specificity": 0.8393458393458394
+          },
+          "spec90": {
+            "sensitivity": 0.8125,
+            "specificity": 0.8917748917748918
+          },
+          "n_pos": 80,
+          "n_neg": 2079,
+          "bands": {
+            "low": {
+              "n": 1756,
+              "n_pos": 11
+            },
+            "intermediate": {
+              "n": 113,
+              "n_pos": 4
+            },
+            "high": {
+              "n": 290,
+              "n_pos": 65
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8625
+      },
+      "test_clean": {
+        "n": 2181,
+        "n_pos": 79,
+        "observed_rate": 0.03622191655204035,
+        "mean_predicted": 0.038038436654472776,
+        "recalibration": {
+          "a": 1.0000825841960463,
+          "b": -0.08061327020444331
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9240506329113924,
+            "specificity": 0.8715509039010466
+          },
+          "spec90": {
+            "sensitivity": 0.8354430379746836,
+            "specificity": 0.9129400570884871
+          },
+          "n_pos": 79,
+          "n_neg": 2102,
+          "bands": {
+            "low": {
+              "n": 1838,
+              "n_pos": 6
+            },
+            "intermediate": {
+              "n": 94,
+              "n_pos": 7
+            },
+            "high": {
+              "n": 249,
+              "n_pos": 66
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9240506329113924
+      },
+      "test_photo": {
+        "n": 2181,
+        "n_pos": 79,
+        "observed_rate": 0.03622191655204035,
+        "mean_predicted": 0.039219273310453495,
+        "recalibration": {
+          "a": 1.0350229811272846,
+          "b": -0.0648933485543628
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9240506329113924,
+            "specificity": 0.8449096098953378
+          },
+          "spec90": {
+            "sensitivity": 0.8860759493670886,
+            "specificity": 0.8939105613701237
+          },
+          "n_pos": 79,
+          "n_neg": 2102,
+          "bands": {
+            "low": {
+              "n": 1782,
+              "n_pos": 6
+            },
+            "intermediate": {
+              "n": 106,
+              "n_pos": 3
+            },
+            "high": {
+              "n": 293,
+              "n_pos": 70
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9240506329113924
+      },
+      "test_varied": {
+        "n": 2181,
+        "n_pos": 79,
+        "observed_rate": 0.03622191655204035,
+        "mean_predicted": 0.04402304603352238,
+        "recalibration": {
+          "a": 0.8734312429645932,
+          "b": -0.5087943087436306
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8734177215189873,
+            "specificity": 0.8011417697431018
+          },
+          "spec90": {
+            "sensitivity": 0.7974683544303798,
+            "specificity": 0.8686964795432921
+          },
+          "n_pos": 79,
+          "n_neg": 2102,
+          "bands": {
+            "low": {
+              "n": 1694,
+              "n_pos": 10
+            },
+            "intermediate": {
+              "n": 148,
+              "n_pos": 6
+            },
+            "high": {
+              "n": 339,
+              "n_pos": 63
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8734177215189873
+      }
+    },
+    "paced": {
+      "val_clean": {
+        "n": 2183,
+        "n_pos": 29,
+        "observed_rate": 0.013284470911589555,
+        "mean_predicted": 0.013100274581585716,
+        "recalibration": {
+          "a": 0.9027445596957553,
+          "b": -0.2661489770642831
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9310344827586207,
+            "specificity": 0.989322191272052
+          },
+          "spec90": {
+            "sensitivity": 0.9310344827586207,
+            "specificity": 0.9377901578458682
+          },
+          "n_pos": 29,
+          "n_neg": 2154,
+          "bands": {
+            "low": {
+              "n": 2022,
+              "n_pos": 2
+            },
+            "intermediate": {
+              "n": 111,
+              "n_pos": 0
+            },
+            "high": {
+              "n": 50,
+              "n_pos": 27
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9310344827586207
+      },
+      "val_photo": {
+        "n": 2183,
+        "n_pos": 29,
+        "observed_rate": 0.013284470911589555,
+        "mean_predicted": 0.013486088264946593,
+        "recalibration": {
+          "a": 0.9543450847665517,
+          "b": -0.21102726983435893
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9310344827586207,
+            "specificity": 0.9837511606313835
+          },
+          "spec90": {
+            "sensitivity": 0.9310344827586207,
+            "specificity": 0.8560817084493965
+          },
+          "n_pos": 29,
+          "n_neg": 2154,
+          "bands": {
+            "low": {
+              "n": 1846,
+              "n_pos": 2
+            },
+            "intermediate": {
+              "n": 275,
+              "n_pos": 0
+            },
+            "high": {
+              "n": 62,
+              "n_pos": 27
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9310344827586207
+      },
+      "test_clean": {
+        "n": 2198,
+        "n_pos": 28,
+        "observed_rate": 0.012738853503184714,
+        "mean_predicted": 0.011877925609527277,
+        "recalibration": {
+          "a": 0.7762634402425663,
+          "b": -0.5986089049325276
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.7857142857142857,
+            "specificity": 0.9912442396313365
+          },
+          "spec90": {
+            "sensitivity": 0.8214285714285714,
+            "specificity": 0.9258064516129032
+          },
+          "n_pos": 28,
+          "n_neg": 2170,
+          "bands": {
+            "low": {
+              "n": 2014,
+              "n_pos": 5
+            },
+            "intermediate": {
+              "n": 143,
+              "n_pos": 1
+            },
+            "high": {
+              "n": 41,
+              "n_pos": 22
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8214285714285714
+      },
+      "test_photo": {
+        "n": 2198,
+        "n_pos": 28,
+        "observed_rate": 0.012738853503184714,
+        "mean_predicted": 0.012193488664594241,
+        "recalibration": {
+          "a": 0.8218753321439554,
+          "b": -0.5197066547800535
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.7857142857142857,
+            "specificity": 0.9811059907834101
+          },
+          "spec90": {
+            "sensitivity": 0.8214285714285714,
+            "specificity": 0.8562211981566821
+          },
+          "n_pos": 28,
+          "n_neg": 2170,
+          "bands": {
+            "low": {
+              "n": 1863,
+              "n_pos": 5
+            },
+            "intermediate": {
+              "n": 272,
+              "n_pos": 1
+            },
+            "high": {
+              "n": 63,
+              "n_pos": 22
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8214285714285714
+      },
+      "test_varied": {
+        "n": 2198,
+        "n_pos": 28,
+        "observed_rate": 0.012738853503184714,
+        "mean_predicted": 0.014548724268096646,
+        "recalibration": {
+          "a": 0.7257431955832523,
+          "b": -1.1661864133055255
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.75,
+            "specificity": 0.9746543778801844
+          },
+          "spec90": {
+            "sensitivity": 0.75,
+            "specificity": 0.8147465437788018
+          },
+          "n_pos": 28,
+          "n_neg": 2170,
+          "bands": {
+            "low": {
+              "n": 1775,
+              "n_pos": 7
+            },
+            "intermediate": {
+              "n": 347,
+              "n_pos": 0
+            },
+            "high": {
+              "n": 76,
+              "n_pos": 21
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.75
+      }
+    },
+    "normal_ecg": {
+      "val_clean": {
+        "n": 2154,
+        "n_pos": 926,
+        "observed_rate": 0.4298978644382544,
+        "mean_predicted": 0.4357915955734149,
+        "recalibration": {
+          "a": 1.0034295213106381,
+          "b": -0.06461323046484702
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.908207343412527,
+            "specificity": 0.8346905537459284
+          },
+          "spec90": {
+            "sensitivity": 0.7829373650107991,
+            "specificity": 0.9014657980456026
+          },
+          "n_pos": 926,
+          "n_neg": 1228,
+          "bands": {
+            "low": {
+              "n": 1110,
+              "n_pos": 85
+            },
+            "intermediate": {
+              "n": 198,
+              "n_pos": 116
+            },
+            "high": {
+              "n": 846,
+              "n_pos": 725
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.908207343412527
+      },
+      "val_photo": {
+        "n": 2154,
+        "n_pos": 926,
+        "observed_rate": 0.4298978644382544,
+        "mean_predicted": 0.4240078540962083,
+        "recalibration": {
+          "a": 0.9901104889344247,
+          "b": 0.06480389074598403
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8876889848812095,
+            "specificity": 0.8460912052117264
+          },
+          "spec90": {
+            "sensitivity": 0.7634989200863931,
+            "specificity": 0.9079804560260586
+          },
+          "n_pos": 926,
+          "n_neg": 1228,
+          "bands": {
+            "low": {
+              "n": 1143,
+              "n_pos": 104
+            },
+            "intermediate": {
+              "n": 191,
+              "n_pos": 115
+            },
+            "high": {
+              "n": 820,
+              "n_pos": 707
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8876889848812095
+      },
+      "test_clean": {
+        "n": 2174,
+        "n_pos": 939,
+        "observed_rate": 0.4319227230910764,
+        "mean_predicted": 0.4408418571296024,
+        "recalibration": {
+          "a": 1.01122183457612,
+          "b": -0.09880262753549629
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9126730564430245,
+            "specificity": 0.8323886639676114
+          },
+          "spec90": {
+            "sensitivity": 0.777422790202343,
+            "specificity": 0.902834008097166
+          },
+          "n_pos": 939,
+          "n_neg": 1235,
+          "bands": {
+            "low": {
+              "n": 1110,
+              "n_pos": 82
+            },
+            "intermediate": {
+              "n": 214,
+              "n_pos": 127
+            },
+            "high": {
+              "n": 850,
+              "n_pos": 730
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9126730564430245
+      },
+      "test_photo": {
+        "n": 2174,
+        "n_pos": 939,
+        "observed_rate": 0.4319227230910764,
+        "mean_predicted": 0.4274979553710004,
+        "recalibration": {
+          "a": 0.9981153017983359,
+          "b": 0.0458374577651921
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8807241746538871,
+            "specificity": 0.8388663967611336
+          },
+          "spec90": {
+            "sensitivity": 0.7412140575079872,
+            "specificity": 0.9198380566801619
+          },
+          "n_pos": 939,
+          "n_neg": 1235,
+          "bands": {
+            "low": {
+              "n": 1148,
+              "n_pos": 112
+            },
+            "intermediate": {
+              "n": 231,
+              "n_pos": 131
+            },
+            "high": {
+              "n": 795,
+              "n_pos": 696
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8807241746538871
+      },
+      "test_varied": {
+        "n": 2174,
+        "n_pos": 939,
+        "observed_rate": 0.4319227230910764,
+        "mean_predicted": 0.40333333224634604,
+        "recalibration": {
+          "a": 0.948118523166075,
+          "b": 0.27557235532334656
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8296059637912673,
+            "specificity": 0.8550607287449393
+          },
+          "spec90": {
+            "sensitivity": 0.6613418530351438,
+            "specificity": 0.9263157894736842
+          },
+          "n_pos": 939,
+          "n_neg": 1235,
+          "bands": {
+            "low": {
+              "n": 1216,
+              "n_pos": 160
+            },
+            "intermediate": {
+              "n": 246,
+              "n_pos": 158
+            },
+            "high": {
+              "n": 712,
+              "n_pos": 621
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8296059637912673
+      }
+    },
+    "aux_male": {
+      "val_clean": {
+        "n": 3912,
+        "n_pos": 2170,
+        "observed_rate": 0.5547034764826176,
+        "mean_predicted": 0.5626407300088442,
+        "recalibration": {
+          "a": 1.0206346714240093,
+          "b": -0.05990824169546222
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9059907834101383,
+            "specificity": 0.6337543053960965
+          },
+          "spec90": {
+            "sensitivity": 0.6552995391705069,
+            "specificity": 0.8938002296211252
+          },
+          "n_pos": 2170,
+          "n_neg": 1742,
+          "bands": {
+            "low": {
+              "n": 1308,
+              "n_pos": 204
+            },
+            "intermediate": {
+              "n": 997,
+              "n_pos": 544
+            },
+            "high": {
+              "n": 1607,
+              "n_pos": 1422
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9059907834101383
+      },
+      "val_photo": {
+        "n": 3912,
+        "n_pos": 2170,
+        "observed_rate": 0.5547034764826176,
+        "mean_predicted": 0.5467668850252196,
+        "recalibration": {
+          "a": 0.9787782593163967,
+          "b": 0.055708141273896394
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8815668202764977,
+            "specificity": 0.6389207807118255
+          },
+          "spec90": {
+            "sensitivity": 0.6082949308755761,
+            "specificity": 0.9052812858783008
+          },
+          "n_pos": 2170,
+          "n_neg": 1742,
+          "bands": {
+            "low": {
+              "n": 1370,
+              "n_pos": 257
+            },
+            "intermediate": {
+              "n": 1057,
+              "n_pos": 593
+            },
+            "high": {
+              "n": 1485,
+              "n_pos": 1320
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8815668202764977
+      },
+      "test_clean": {
+        "n": 3992,
+        "n_pos": 2215,
+        "observed_rate": 0.5548597194388778,
+        "mean_predicted": 0.5644600231200253,
+        "recalibration": {
+          "a": 0.9668146391254887,
+          "b": -0.061688597909835274
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9038374717832958,
+            "specificity": 0.6359032076533483
+          },
+          "spec90": {
+            "sensitivity": 0.6595936794582393,
+            "specificity": 0.8733821046707935
+          },
+          "n_pos": 2215,
+          "n_neg": 1777,
+          "bands": {
+            "low": {
+              "n": 1343,
+              "n_pos": 213
+            },
+            "intermediate": {
+              "n": 963,
+              "n_pos": 541
+            },
+            "high": {
+              "n": 1686,
+              "n_pos": 1461
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9038374717832958
+      },
+      "test_photo": {
+        "n": 3992,
+        "n_pos": 2215,
+        "observed_rate": 0.5548597194388778,
+        "mean_predicted": 0.5516376270086991,
+        "recalibration": {
+          "a": 0.936792139333146,
+          "b": 0.029690287620971867
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8871331828442438,
+            "specificity": 0.622397298818233
+          },
+          "spec90": {
+            "sensitivity": 0.6171557562076749,
+            "specificity": 0.8868880135059088
+          },
+          "n_pos": 2215,
+          "n_neg": 1777,
+          "bands": {
+            "low": {
+              "n": 1356,
+              "n_pos": 250
+            },
+            "intermediate": {
+              "n": 1068,
+              "n_pos": 598
+            },
+            "high": {
+              "n": 1568,
+              "n_pos": 1367
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8871331828442438
+      },
+      "test_varied": {
+        "n": 3992,
+        "n_pos": 2215,
+        "observed_rate": 0.5548597194388778,
+        "mean_predicted": 0.5537800728151488,
+        "recalibration": {
+          "a": 0.8740768111068133,
+          "b": 0.02388333919976321
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8762979683972912,
+            "specificity": 0.6139561057962859
+          },
+          "spec90": {
+            "sensitivity": 0.6144469525959368,
+            "specificity": 0.8733821046707935
+          },
+          "n_pos": 2215,
+          "n_neg": 1777,
+          "bands": {
+            "low": {
+              "n": 1365,
+              "n_pos": 274
+            },
+            "intermediate": {
+              "n": 1041,
+              "n_pos": 580
+            },
+            "high": {
+              "n": 1586,
+              "n_pos": 1361
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8762979683972912
+      }
+    },
+    "aux_age_gt40": {
+      "val_clean": {
+        "n": 3912,
+        "n_pos": 3571,
+        "observed_rate": 0.9128323108384458,
+        "mean_predicted": 0.9159006237082292,
+        "recalibration": {
+          "a": 1.0186687791076354,
+          "b": -0.0907025747628043
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9098291795015402,
+            "specificity": 0.7478005865102639
+          },
+          "spec90": {
+            "sensitivity": 0.7902548305796696,
+            "specificity": 0.906158357771261
+          },
+          "n_pos": 3571,
+          "n_neg": 341,
+          "bands": {
+            "low": {
+              "n": 577,
+              "n_pos": 322
+            },
+            "intermediate": {
+              "n": 481,
+              "n_pos": 427
+            },
+            "high": {
+              "n": 2854,
+              "n_pos": 2822
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9098291795015402
+      },
+      "val_photo": {
+        "n": 3912,
+        "n_pos": 3571,
+        "observed_rate": 0.9128323108384458,
+        "mean_predicted": 0.9097649944535146,
+        "recalibration": {
+          "a": 0.976694199040484,
+          "b": 0.09198406508628221
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.895267432091851,
+            "specificity": 0.7595307917888563
+          },
+          "spec90": {
+            "sensitivity": 0.7672920750490059,
+            "specificity": 0.9002932551319648
+          },
+          "n_pos": 3571,
+          "n_neg": 341,
+          "bands": {
+            "low": {
+              "n": 633,
+              "n_pos": 374
+            },
+            "intermediate": {
+              "n": 505,
+              "n_pos": 457
+            },
+            "high": {
+              "n": 2774,
+              "n_pos": 2740
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.895267432091851
+      },
+      "test_clean": {
+        "n": 3992,
+        "n_pos": 3649,
+        "observed_rate": 0.9140781563126252,
+        "mean_predicted": 0.9187760108748385,
+        "recalibration": {
+          "a": 1.0213266915954746,
+          "b": -0.13238245946849236
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9175116470265826,
+            "specificity": 0.793002915451895
+          },
+          "spec90": {
+            "sensitivity": 0.810084954782132,
+            "specificity": 0.8950437317784257
+          },
+          "n_pos": 3649,
+          "n_neg": 343,
+          "bands": {
+            "low": {
+              "n": 573,
+              "n_pos": 301
+            },
+            "intermediate": {
+              "n": 427,
+              "n_pos": 392
+            },
+            "high": {
+              "n": 2992,
+              "n_pos": 2956
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9175116470265826
+      },
+      "test_photo": {
+        "n": 3992,
+        "n_pos": 3649,
+        "observed_rate": 0.9140781563126252,
+        "mean_predicted": 0.9161312013428042,
+        "recalibration": {
+          "a": 0.9706599552911672,
+          "b": 0.0005020632114880463
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9076459303918882,
+            "specificity": 0.7521865889212828
+          },
+          "spec90": {
+            "sensitivity": 0.7755549465607016,
+            "specificity": 0.9037900874635568
+          },
+          "n_pos": 3649,
+          "n_neg": 343,
+          "bands": {
+            "low": {
+              "n": 595,
+              "n_pos": 337
+            },
+            "intermediate": {
+              "n": 534,
+              "n_pos": 482
+            },
+            "high": {
+              "n": 2863,
+              "n_pos": 2830
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9076459303918882
+      },
+      "test_varied": {
+        "n": 3992,
+        "n_pos": 3649,
+        "observed_rate": 0.9140781563126252,
+        "mean_predicted": 0.9226754409161482,
+        "recalibration": {
+          "a": 0.8887987989998608,
+          "b": 0.01871450768211025
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9073718827075912,
+            "specificity": 0.685131195335277
+          },
+          "spec90": {
+            "sensitivity": 0.7744587558235133,
+            "specificity": 0.8688046647230321
+          },
+          "n_pos": 3649,
+          "n_neg": 343,
+          "bands": {
+            "low": {
+              "n": 573,
+              "n_pos": 338
+            },
+            "intermediate": {
+              "n": 548,
+              "n_pos": 485
+            },
+            "high": {
+              "n": 2871,
+              "n_pos": 2826
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9073718827075912
+      }
+    },
+    "aux_age_gt60": {
+      "val_clean": {
+        "n": 3912,
+        "n_pos": 2325,
+        "observed_rate": 0.5943251533742331,
+        "mean_predicted": 0.5909082349185402,
+        "recalibration": {
+          "a": 1.0036794135753484,
+          "b": 0.019977105179098786
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8941935483870967,
+            "specificity": 0.5570258349086327
+          },
+          "spec90": {
+            "sensitivity": 0.4950537634408602,
+            "specificity": 0.9067422810333964
+          },
+          "n_pos": 2325,
+          "n_neg": 1587,
+          "bands": {
+            "low": {
+              "n": 1130,
+              "n_pos": 246
+            },
+            "intermediate": {
+              "n": 1483,
+              "n_pos": 928
+            },
+            "high": {
+              "n": 1299,
+              "n_pos": 1151
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8941935483870967
+      },
+      "val_photo": {
+        "n": 3912,
+        "n_pos": 2325,
+        "observed_rate": 0.5943251533742331,
+        "mean_predicted": 0.5977422823067139,
+        "recalibration": {
+          "a": 0.9947586696531617,
+          "b": -0.01908451051739135
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9027956989247312,
+            "specificity": 0.5475740390674229
+          },
+          "spec90": {
+            "sensitivity": 0.5040860215053763,
+            "specificity": 0.8897290485192186
+          },
+          "n_pos": 2325,
+          "n_neg": 1587,
+          "bands": {
+            "low": {
+              "n": 1095,
+              "n_pos": 226
+            },
+            "intermediate": {
+              "n": 1470,
+              "n_pos": 927
+            },
+            "high": {
+              "n": 1347,
+              "n_pos": 1172
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9027956989247312
+      },
+      "test_clean": {
+        "n": 3992,
+        "n_pos": 2420,
+        "observed_rate": 0.6062124248496994,
+        "mean_predicted": 0.6014727359175753,
+        "recalibration": {
+          "a": 0.9313362024645218,
+          "b": 0.053782119623367375
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.8954545454545455,
+            "specificity": 0.52735368956743
+          },
+          "spec90": {
+            "sensitivity": 0.48677685950413224,
+            "specificity": 0.8842239185750637
+          },
+          "n_pos": 2420,
+          "n_neg": 1572,
+          "bands": {
+            "low": {
+              "n": 1082,
+              "n_pos": 253
+            },
+            "intermediate": {
+              "n": 1550,
+              "n_pos": 989
+            },
+            "high": {
+              "n": 1360,
+              "n_pos": 1178
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.8954545454545455
+      },
+      "test_photo": {
+        "n": 3992,
+        "n_pos": 2420,
+        "observed_rate": 0.6062124248496994,
+        "mean_predicted": 0.6078336427004712,
+        "recalibration": {
+          "a": 0.910624536838082,
+          "b": 0.02538540372279552
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9,
+            "specificity": 0.494910941475827
+          },
+          "spec90": {
+            "sensitivity": 0.4859504132231405,
+            "specificity": 0.8842239185750637
+          },
+          "n_pos": 2420,
+          "n_neg": 1572,
+          "bands": {
+            "low": {
+              "n": 1020,
+              "n_pos": 242
+            },
+            "intermediate": {
+              "n": 1614,
+              "n_pos": 1002
+            },
+            "high": {
+              "n": 1358,
+              "n_pos": 1176
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9
+      },
+      "test_varied": {
+        "n": 3992,
+        "n_pos": 2420,
+        "observed_rate": 0.6062124248496994,
+        "mean_predicted": 0.6229793101144091,
+        "recalibration": {
+          "a": 0.8766150569636094,
+          "b": -0.04058681806075559
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9070247933884298,
+            "specificity": 0.45229007633587787
+          },
+          "spec90": {
+            "sensitivity": 0.484297520661157,
+            "specificity": 0.851145038167939
+          },
+          "n_pos": 2420,
+          "n_neg": 1572,
+          "bands": {
+            "low": {
+              "n": 936,
+              "n_pos": 225
+            },
+            "intermediate": {
+              "n": 1650,
+              "n_pos": 1023
+            },
+            "high": {
+              "n": 1406,
+              "n_pos": 1172
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9070247933884298
+      }
+    },
+    "aux_age_gt75": {
+      "val_clean": {
+        "n": 3912,
+        "n_pos": 738,
+        "observed_rate": 0.18865030674846625,
+        "mean_predicted": 0.18893978842140094,
+        "recalibration": {
+          "a": 0.9848703766298186,
+          "b": -0.018482795310192923
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9024390243902439,
+            "specificity": 0.5245746691871456
+          },
+          "spec90": {
+            "sensitivity": 0.4159891598915989,
+            "specificity": 0.8963453056080656
+          },
+          "n_pos": 738,
+          "n_neg": 3174,
+          "bands": {
+            "low": {
+              "n": 1737,
+              "n_pos": 72
+            },
+            "intermediate": {
+              "n": 1539,
+              "n_pos": 359
+            },
+            "high": {
+              "n": 636,
+              "n_pos": 307
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9024390243902439
+      },
+      "val_photo": {
+        "n": 3912,
+        "n_pos": 738,
+        "observed_rate": 0.18865030674846625,
+        "mean_predicted": 0.18835708034316406,
+        "recalibration": {
+          "a": 1.013434176266462,
+          "b": 0.0168963070272361
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9132791327913279,
+            "specificity": 0.5088216761184625
+          },
+          "spec90": {
+            "sensitivity": 0.4024390243902439,
+            "specificity": 0.9032766225582861
+          },
+          "n_pos": 738,
+          "n_neg": 3174,
+          "bands": {
+            "low": {
+              "n": 1679,
+              "n_pos": 64
+            },
+            "intermediate": {
+              "n": 1629,
+              "n_pos": 377
+            },
+            "high": {
+              "n": 604,
+              "n_pos": 297
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9132791327913279
+      },
+      "test_clean": {
+        "n": 3992,
+        "n_pos": 809,
+        "observed_rate": 0.20265531062124248,
+        "mean_predicted": 0.19390277922626903,
+        "recalibration": {
+          "a": 1.0410917933800943,
+          "b": 0.11350142461048107
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9060568603213844,
+            "specificity": 0.5032987747408105
+          },
+          "spec90": {
+            "sensitivity": 0.4561186650185414,
+            "specificity": 0.9126610116242538
+          },
+          "n_pos": 809,
+          "n_neg": 3183,
+          "bands": {
+            "low": {
+              "n": 1678,
+              "n_pos": 76
+            },
+            "intermediate": {
+              "n": 1667,
+              "n_pos": 364
+            },
+            "high": {
+              "n": 647,
+              "n_pos": 369
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9060568603213844
+      },
+      "test_photo": {
+        "n": 3992,
+        "n_pos": 809,
+        "observed_rate": 0.20265531062124248,
+        "mean_predicted": 0.19048559218621833,
+        "recalibration": {
+          "a": 1.0561784676206203,
+          "b": 0.1579020612238986
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9048207663782447,
+            "specificity": 0.49104618284637136
+          },
+          "spec90": {
+            "sensitivity": 0.40914709517923364,
+            "specificity": 0.9139176877159912
+          },
+          "n_pos": 809,
+          "n_neg": 3183,
+          "bands": {
+            "low": {
+              "n": 1640,
+              "n_pos": 77
+            },
+            "intermediate": {
+              "n": 1747,
+              "n_pos": 401
+            },
+            "high": {
+              "n": 605,
+              "n_pos": 331
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9048207663782447
+      },
+      "test_varied": {
+        "n": 3992,
+        "n_pos": 809,
+        "observed_rate": 0.20265531062124248,
+        "mean_predicted": 0.20058083425398374,
+        "recalibration": {
+          "a": 1.02355448219829,
+          "b": 0.040652973746140963
+        },
+        "at_thresholds": {
+          "sens90": {
+            "sensitivity": 0.9171817058096415,
+            "specificity": 0.4338674206723217
+          },
+          "spec90": {
+            "sensitivity": 0.411619283065513,
+            "specificity": 0.900722588752749
+          },
+          "n_pos": 809,
+          "n_neg": 3183,
+          "bands": {
+            "low": {
+              "n": 1448,
+              "n_pos": 67
+            },
+            "intermediate": {
+              "n": 1895,
+              "n_pos": 409
+            },
+            "high": {
+              "n": 649,
+              "n_pos": 333
+            }
+          }
+        },
+        "sensitivity_at_low_cut": 0.9171817058096415
+      }
+    }
+  },
+  "input_check": {
+    "task": "aux_ecg_page",
+    "threshold": 0.8465470219791678,
+    "ecg_pass_rate": 0.9978289913159653,
+    "non_ecg_reject_rate": 0.9865,
+    "n_ecg": 17964,
+    "n_non_ecg": 2000
+  },
+  "input_check_val": {
+    "ecg_pass_rate": 0.9976752097981402,
+    "non_ecg_reject_rate": 0.992,
+    "n_ecg": 17636,
+    "n_non_ecg": 2000
+  },
+  "input_check_report": {
+    "kept": true,
+    "message": null,
+    "threshold": 0.8465470219791678,
+    "rates_measured_on": "test",
+    "block": {
+      "task": "aux_ecg_page",
+      "threshold": 0.8465470219791678,
+      "ecg_pass_rate": 0.9978289913159653,
+      "non_ecg_reject_rate": 0.9865,
+      "n_ecg": 17964,
+      "n_non_ecg": 2000
+    },
+    "val": {
+      "ecg_pass_rate": 0.9976752097981402,
+      "non_ecg_reject_rate": 0.992,
+      "n_ecg": 17636,
+      "n_non_ecg": 2000
+    },
+    "by_rendering": {
+      "val_clean": {
+        "ecg_pass_rate": 0.9984123383987299,
+        "non_ecg_reject_rate": 0.99,
+        "n_ecg": 8818,
+        "n_non_ecg": 1000
+      },
+      "val_photo": {
+        "ecg_pass_rate": 0.9969380811975505,
+        "non_ecg_reject_rate": 0.994,
+        "n_ecg": 8818,
+        "n_non_ecg": 1000
+      },
+      "test_clean": {
+        "ecg_pass_rate": 0.9985526608773102,
+        "non_ecg_reject_rate": 0.989,
+        "n_ecg": 8982,
+        "n_non_ecg": 1000
+      },
+      "test_photo": {
+        "ecg_pass_rate": 0.9971053217546203,
+        "non_ecg_reject_rate": 0.984,
+        "n_ecg": 8982,
+        "n_non_ecg": 1000
+      },
+      "test_varied": {
+        "ecg_pass_rate": 0.9822979291917168,
+        "non_ecg_reject_rate": 0.985,
+        "n_ecg": 8982,
+        "n_non_ecg": 1000
+      }
+    },
+    "varied_test_pass_rate": 0.9822979291917168
+  },
+  "val": {
+    "val_clean": {
+      "omi": {
+        "auroc": 0.8742551537806729,
+        "auprc": 0.495124371999743,
+        "n": 741,
+        "n_pos": 82,
+        "auroc_lo": 0.8409929993781012,
+        "auroc_hi": 0.9071459730681263
+      },
+      "lvsd": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "shd": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "lv_wall_thick": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "hcm": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "amyloid": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "af_risk_1y": {
+        "auroc": 0.750254331408263,
+        "auprc": 0.12776989497248353,
+        "n": 4702,
+        "n_pos": 200,
+        "auroc_lo": 0.7180455699824285,
+        "auroc_hi": 0.7848078640361917
+      },
+      "af_risk_5y": {
+        "auroc": 0.7543408657102396,
+        "auprc": 0.374940589481053,
+        "n": 1410,
+        "n_pos": 218,
+        "auroc_lo": 0.7174941000797109,
+        "auroc_hi": 0.7902875645167904
+      },
+      "acute_mi": {
+        "auroc": 0.8879675690816946,
+        "auprc": 0.675193665822403,
+        "n": 1729,
+        "n_pos": 263,
+        "auroc_lo": 0.8657688734300284,
+        "auroc_hi": 0.9098210118076715
+      },
+      "acute_mi_pattern": {
+        "auroc": 0.9821311392660642,
+        "auprc": 0.45724616292798115,
+        "n": 1812,
+        "n_pos": 11,
+        "auroc_lo": 0.9656881767313421,
+        "auroc_hi": 0.9967266168576856
+      },
+      "mi_any": {
+        "auroc": 0.9590227382680213,
+        "auprc": 0.8704763918689952,
+        "n": 2033,
+        "n_pos": 390,
+        "auroc_lo": 0.9494629360781648,
+        "auroc_hi": 0.96777104235945
+      },
+      "ischemic_sttc": {
+        "auroc": 0.9605149721248347,
+        "auprc": 0.7855788632547939,
+        "n": 2179,
+        "n_pos": 274,
+        "auroc_lo": 0.9499144750803088,
+        "auroc_hi": 0.9697262566822573
+      },
+      "lvh": {
+        "auroc": 0.9527006514451963,
+        "auprc": 0.7221601528456406,
+        "n": 2103,
+        "n_pos": 163,
+        "auroc_lo": 0.9389911487485924,
+        "auroc_hi": 0.9662805547631965
+      },
+      "low_voltage": {
+        "auroc": 0.9098161299737328,
+        "auprc": 0.10871614367129809,
+        "n": 2183,
+        "n_pos": 19,
+        "auroc_lo": 0.8707108524002715,
+        "auroc_hi": 0.9417035744984636
+      },
+      "afib_flutter": {
+        "auroc": 0.9911547506703215,
+        "auprc": 0.9103891822232608,
+        "n": 7089,
+        "n_pos": 357,
+        "auroc_lo": 0.9873275585556619,
+        "auroc_hi": 0.9945037205226719
+      },
+      "lbbb": {
+        "auroc": 0.984612842057652,
+        "auprc": 0.874023899807747,
+        "n": 2183,
+        "n_pos": 54,
+        "auroc_lo": 0.9589715253463205,
+        "auroc_hi": 0.9985771082337332
+      },
+      "rbbb": {
+        "auroc": 0.9958475734791524,
+        "auprc": 0.86581557946795,
+        "n": 2183,
+        "n_pos": 55,
+        "auroc_lo": 0.9925446588840938,
+        "auroc_hi": 0.9982340937786485
+      },
+      "av_block_1": {
+        "auroc": 0.9698833573833574,
+        "auprc": 0.5797876785374827,
+        "n": 2159,
+        "n_pos": 80,
+        "auroc_lo": 0.9582622991542512,
+        "auroc_hi": 0.9798607422248512
+      },
+      "paced": {
+        "auroc": 0.9832708993692569,
+        "auprc": 0.9078264999092374,
+        "n": 2183,
+        "n_pos": 29,
+        "auroc_lo": 0.9534912323739382,
+        "auroc_hi": 0.9998515793190567
+      },
+      "normal_ecg": {
+        "auroc": 0.944391484511858,
+        "auprc": 0.926046462091347,
+        "n": 2154,
+        "n_pos": 926,
+        "auroc_lo": 0.9352718586175313,
+        "auroc_hi": 0.9533522244190418
+      },
+      "aux_male": {
+        "auroc": 0.8804927859814716,
+        "auprc": 0.9019591255086069,
+        "n": 3912,
+        "n_pos": 2170,
+        "auroc_lo": 0.8692846704307837,
+        "auroc_hi": 0.8919877566619024
+      },
+      "aux_age_gt40": {
+        "auroc": 0.9273604328120548,
+        "auprc": 0.991886752220231,
+        "n": 3912,
+        "n_pos": 3571,
+        "auroc_lo": 0.9135821008554398,
+        "auroc_hi": 0.9392698664656357
+      },
+      "aux_age_gt60": {
+        "auroc": 0.8298684879159299,
+        "auprc": 0.8649727877414853,
+        "n": 3912,
+        "n_pos": 2325,
+        "auroc_lo": 0.8155063324605059,
+        "auroc_hi": 0.8422144739279317
+      },
+      "aux_age_gt75": {
+        "auroc": 0.8121696780924961,
+        "auprc": 0.49135316045429195,
+        "n": 3912,
+        "n_pos": 738,
+        "auroc_lo": 0.7958840169132834,
+        "auroc_hi": 0.8280294023389896
+      },
+      "aux_ecg_page": {
+        "auroc": 0.9999321841687457,
+        "auprc": 0.9999922805132891,
+        "n": 9818,
+        "n_pos": 8818,
+        "auroc_lo": null,
+        "auroc_hi": null
+      }
+    },
+    "val_photo": {
+      "omi": {
+        "auroc": 0.8785484288833784,
+        "auprc": 0.5193407041726703,
+        "n": 741,
+        "n_pos": 82,
+        "auroc_lo": 0.8415328722814489,
+        "auroc_hi": 0.9123788424171665
+      },
+      "lvsd": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "shd": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "lv_wall_thick": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "hcm": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "amyloid": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "af_risk_1y": {
+        "auroc": 0.734316970235451,
+        "auprc": 0.12335831120664056,
+        "n": 4702,
+        "n_pos": 200,
+        "auroc_lo": 0.7020127034052784,
+        "auroc_hi": 0.7717754605721385
+      },
+      "af_risk_5y": {
+        "auroc": 0.7395557539560372,
+        "auprc": 0.36805535594379857,
+        "n": 1410,
+        "n_pos": 218,
+        "auroc_lo": 0.7043229302575998,
+        "auroc_hi": 0.7772040383247358
+      },
+      "acute_mi": {
+        "auroc": 0.8868497087338351,
+        "auprc": 0.664447169626036,
+        "n": 1729,
+        "n_pos": 263,
+        "auroc_lo": 0.8644167024557265,
+        "auroc_hi": 0.9062469080861985
+      },
+      "acute_mi_pattern": {
+        "auroc": 0.9751148351925698,
+        "auprc": 0.3775251486700516,
+        "n": 1812,
+        "n_pos": 11,
+        "auroc_lo": 0.9518402264679456,
+        "auroc_hi": 0.995067919310215
+      },
+      "mi_any": {
+        "auroc": 0.9528879317071649,
+        "auprc": 0.8560120362344756,
+        "n": 2033,
+        "n_pos": 390,
+        "auroc_lo": 0.9417800825833328,
+        "auroc_hi": 0.9623611256006191
+      },
+      "ischemic_sttc": {
+        "auroc": 0.958691112516045,
+        "auprc": 0.7916723416919622,
+        "n": 2179,
+        "n_pos": 274,
+        "auroc_lo": 0.9485239896022739,
+        "auroc_hi": 0.9685262061623952
+      },
+      "lvh": {
+        "auroc": 0.9373252798684459,
+        "auprc": 0.6878518872134767,
+        "n": 2103,
+        "n_pos": 163,
+        "auroc_lo": 0.9174595077614379,
+        "auroc_hi": 0.9557127085162042
+      },
+      "low_voltage": {
+        "auroc": 0.8592275513182216,
+        "auprc": 0.09544781068163077,
+        "n": 2183,
+        "n_pos": 19,
+        "auroc_lo": 0.7965785563371741,
+        "auroc_hi": 0.9140670715226025
+      },
+      "afib_flutter": {
+        "auroc": 0.9901561337547496,
+        "auprc": 0.8844892159085564,
+        "n": 7089,
+        "n_pos": 357,
+        "auroc_lo": 0.9863366723228298,
+        "auroc_hi": 0.9935692475154899
+      },
+      "lbbb": {
+        "auroc": 0.9863437885983681,
+        "auprc": 0.8828377299858523,
+        "n": 2183,
+        "n_pos": 54,
+        "auroc_lo": 0.9695381755052802,
+        "auroc_hi": 0.9987559901922909
+      },
+      "rbbb": {
+        "auroc": 0.9960611756664387,
+        "auprc": 0.8635320378723995,
+        "n": 2183,
+        "n_pos": 55,
+        "auroc_lo": 0.9934558001328518,
+        "auroc_hi": 0.9981843555426918
+      },
+      "av_block_1": {
+        "auroc": 0.9367183742183742,
+        "auprc": 0.513598429603457,
+        "n": 2159,
+        "n_pos": 80,
+        "auroc_lo": 0.9136176494785173,
+        "auroc_hi": 0.9588534558478549
+      },
+      "paced": {
+        "auroc": 0.975490666922806,
+        "auprc": 0.8839371372137633,
+        "n": 2183,
+        "n_pos": 29,
+        "auroc_lo": 0.937068168678472,
+        "auroc_hi": 0.999581387170838
+      },
+      "normal_ecg": {
+        "auroc": 0.9416582829725414,
+        "auprc": 0.9174344484612793,
+        "n": 2154,
+        "n_pos": 926,
+        "auroc_lo": 0.9317098033957336,
+        "auroc_hi": 0.9507810158258673
+      },
+      "aux_male": {
+        "auroc": 0.8643166655203245,
+        "auprc": 0.8888246575779513,
+        "n": 3912,
+        "n_pos": 2170,
+        "auroc_lo": 0.8522084028228262,
+        "auroc_hi": 0.8767576612554152
+      },
+      "aux_age_gt40": {
+        "auroc": 0.9180298116712421,
+        "auprc": 0.9907968859886742,
+        "n": 3912,
+        "n_pos": 3571,
+        "auroc_lo": 0.903939074700143,
+        "auroc_hi": 0.931629905197275
+      },
+      "aux_age_gt60": {
+        "auroc": 0.8242261384501766,
+        "auprc": 0.8561008594724406,
+        "n": 3912,
+        "n_pos": 2325,
+        "auroc_lo": 0.8107717940580824,
+        "auroc_hi": 0.8371258632261289
+      },
+      "aux_age_gt75": {
+        "auroc": 0.809050243936592,
+        "auprc": 0.47180287288954775,
+        "n": 3912,
+        "n_pos": 738,
+        "auroc_lo": 0.7922859361475196,
+        "auroc_hi": 0.8250472749123283
+      },
+      "aux_ecg_page": {
+        "auroc": 0.9998406668178725,
+        "auprc": 0.9999815083763626,
+        "n": 9818,
+        "n_pos": 8818,
+        "auroc_lo": null,
+        "auroc_hi": null
+      }
+    }
+  },
+  "test": {
+    "test_clean": {
+      "omi": {
+        "auroc": 0.9224382143206018,
+        "auprc": 0.5647565794161088,
+        "n": 793,
+        "n_pos": 87,
+        "auroc_lo": 0.8998839299062846,
+        "auroc_hi": 0.9433977028490613
+      },
+      "lvsd": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "shd": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "lv_wall_thick": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "hcm": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "amyloid": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "af_risk_1y": {
+        "auroc": 0.7213940456271744,
+        "auprc": 0.11498777406681245,
+        "n": 4783,
+        "n_pos": 163,
+        "auroc_lo": 0.6782002453962648,
+        "auroc_hi": 0.7639389777639977
+      },
+      "af_risk_5y": {
+        "auroc": 0.7421294250010047,
+        "auprc": 0.3101731792330021,
+        "n": 1378,
+        "n_pos": 164,
+        "auroc_lo": 0.6993214260495191,
+        "auroc_hi": 0.7826076295951975
+      },
+      "acute_mi": {
+        "auroc": 0.8707031825505772,
+        "auprc": 0.6452329805801442,
+        "n": 1794,
+        "n_pos": 283,
+        "auroc_lo": 0.8472906773505072,
+        "auroc_hi": 0.894721877946788
+      },
+      "acute_mi_pattern": {
+        "auroc": 0.9635753749013417,
+        "auprc": 0.41700834011986737,
+        "n": 1824,
+        "n_pos": 14,
+        "auroc_lo": 0.9320842997081105,
+        "auroc_hi": 0.9880473166232681
+      },
+      "mi_any": {
+        "auroc": 0.9562718819059917,
+        "auprc": 0.8512859502840039,
+        "n": 2039,
+        "n_pos": 391,
+        "auroc_lo": 0.9471661791265009,
+        "auroc_hi": 0.9652094494095828
+      },
+      "ischemic_sttc": {
+        "auroc": 0.958706055848913,
+        "auprc": 0.7932801926899647,
+        "n": 2198,
+        "n_pos": 273,
+        "auroc_lo": 0.9484743743174054,
+        "auroc_hi": 0.9684928217622423
+      },
+      "lvh": {
+        "auroc": 0.94248477979368,
+        "auprc": 0.674711350096747,
+        "n": 2136,
+        "n_pos": 177,
+        "auroc_lo": 0.9248778685046266,
+        "auroc_hi": 0.9579483326787314
+      },
+      "low_voltage": {
+        "auroc": 0.9410295616717634,
+        "auprc": 0.10707381300903983,
+        "n": 2198,
+        "n_pos": 18,
+        "auroc_lo": 0.9110831478483897,
+        "auroc_hi": 0.9688155063950767
+      },
+      "afib_flutter": {
+        "auroc": 0.9811474481923047,
+        "auprc": 0.8746165633531314,
+        "n": 7188,
+        "n_pos": 361,
+        "auroc_lo": 0.9738649492707371,
+        "auroc_hi": 0.9879736562722006
+      },
+      "lbbb": {
+        "auroc": 0.9965882393587617,
+        "auprc": 0.8251194549404534,
+        "n": 2198,
+        "n_pos": 54,
+        "auroc_lo": 0.9934548910326858,
+        "auroc_hi": 0.9988567063598756
+      },
+      "rbbb": {
+        "auroc": 0.9975210751796573,
+        "auprc": 0.8900222084396947,
+        "n": 2198,
+        "n_pos": 54,
+        "auroc_lo": 0.9958502653676273,
+        "auroc_hi": 0.9990700204185666
+      },
+      "av_block_1": {
+        "auroc": 0.9659697214226355,
+        "auprc": 0.5678112385130634,
+        "n": 2181,
+        "n_pos": 79,
+        "auroc_lo": 0.9504143678665049,
+        "auroc_hi": 0.9787480355144884
+      },
+      "paced": {
+        "auroc": 0.9332784726793943,
+        "auprc": 0.7982772483808017,
+        "n": 2198,
+        "n_pos": 28,
+        "auroc_lo": 0.8674856615595086,
+        "auroc_hi": 0.9850487788711988
+      },
+      "normal_ecg": {
+        "auroc": 0.9395247765518491,
+        "auprc": 0.9006876043261411,
+        "n": 2174,
+        "n_pos": 939,
+        "auroc_lo": 0.9298914579990892,
+        "auroc_hi": 0.9487853939134684
+      },
+      "aux_male": {
+        "auroc": 0.8723673830777263,
+        "auprc": 0.8917978000295489,
+        "n": 3992,
+        "n_pos": 2215,
+        "auroc_lo": 0.8603404452346931,
+        "auroc_hi": 0.8841124765941614
+      },
+      "aux_age_gt40": {
+        "auroc": 0.9294075536490288,
+        "auprc": 0.9921121494119793,
+        "n": 3992,
+        "n_pos": 3649,
+        "auroc_lo": 0.9146268481183865,
+        "auroc_hi": 0.9435167596958964
+      },
+      "aux_age_gt60": {
+        "auroc": 0.8129634302777954,
+        "auprc": 0.8588331750865976,
+        "n": 3992,
+        "n_pos": 2420,
+        "auroc_lo": 0.7975130074786431,
+        "auroc_hi": 0.8271390233465968
+      },
+      "aux_age_gt75": {
+        "auroc": 0.8159451070213477,
+        "auprc": 0.5360575780509985,
+        "n": 3992,
+        "n_pos": 809,
+        "auroc_lo": 0.7978371504468883,
+        "auroc_hi": 0.8343255502980423
+      },
+      "aux_ecg_page": {
+        "auroc": 0.999709196170118,
+        "auprc": 0.9999646028099806,
+        "n": 9982,
+        "n_pos": 8982,
+        "auroc_lo": null,
+        "auroc_hi": null
+      }
+    },
+    "test_photo": {
+      "omi": {
+        "auroc": 0.908827455960405,
+        "auprc": 0.5448778835026589,
+        "n": 793,
+        "n_pos": 87,
+        "auroc_lo": 0.8822593581457245,
+        "auroc_hi": 0.9331909856501092
+      },
+      "lvsd": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "shd": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "lv_wall_thick": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "hcm": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "amyloid": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "af_risk_1y": {
+        "auroc": 0.7176971290468224,
+        "auprc": 0.11281187334264522,
+        "n": 4783,
+        "n_pos": 163,
+        "auroc_lo": 0.6752101077619063,
+        "auroc_hi": 0.7589554517087873
+      },
+      "af_risk_5y": {
+        "auroc": 0.7349469602603769,
+        "auprc": 0.3186416862802804,
+        "n": 1378,
+        "n_pos": 164,
+        "auroc_lo": 0.6935203310602217,
+        "auroc_hi": 0.7749496516685328
+      },
+      "acute_mi": {
+        "auroc": 0.8684347763047426,
+        "auprc": 0.6358987783775358,
+        "n": 1794,
+        "n_pos": 283,
+        "auroc_lo": 0.8454103271885952,
+        "auroc_hi": 0.8935400089730924
+      },
+      "acute_mi_pattern": {
+        "auroc": 0.9531176006314126,
+        "auprc": 0.3667088397441182,
+        "n": 1824,
+        "n_pos": 14,
+        "auroc_lo": 0.9231852651641125,
+        "auroc_hi": 0.980571732715889
+      },
+      "mi_any": {
+        "auroc": 0.9454783601916917,
+        "auprc": 0.8296961515849113,
+        "n": 2039,
+        "n_pos": 391,
+        "auroc_lo": 0.9341817228712292,
+        "auroc_hi": 0.9555836466511028
+      },
+      "ischemic_sttc": {
+        "auroc": 0.955621521335807,
+        "auprc": 0.7883276893178456,
+        "n": 2198,
+        "n_pos": 273,
+        "auroc_lo": 0.942797281579251,
+        "auroc_hi": 0.9664359253376011
+      },
+      "lvh": {
+        "auroc": 0.9272487115817768,
+        "auprc": 0.6305624278446078,
+        "n": 2136,
+        "n_pos": 177,
+        "auroc_lo": 0.9078409047530684,
+        "auroc_hi": 0.9448277202239773
+      },
+      "low_voltage": {
+        "auroc": 0.9030071355759428,
+        "auprc": 0.07097391333732386,
+        "n": 2198,
+        "n_pos": 18,
+        "auroc_lo": 0.8493238923476367,
+        "auroc_hi": 0.952496951568439
+      },
+      "afib_flutter": {
+        "auroc": 0.9761505867001115,
+        "auprc": 0.8472933217619613,
+        "n": 7188,
+        "n_pos": 361,
+        "auroc_lo": 0.9662459838232542,
+        "auroc_hi": 0.9852730976744267
+      },
+      "lbbb": {
+        "auroc": 0.9968819098949696,
+        "auprc": 0.8312882642371311,
+        "n": 2198,
+        "n_pos": 54,
+        "auroc_lo": 0.9945691475210967,
+        "auroc_hi": 0.9986896315162511
+      },
+      "rbbb": {
+        "auroc": 0.9956208540630183,
+        "auprc": 0.8174291006291957,
+        "n": 2198,
+        "n_pos": 54,
+        "auroc_lo": 0.9925747580203093,
+        "auroc_hi": 0.997930760075262
+      },
+      "av_block_1": {
+        "auroc": 0.9547266617687796,
+        "auprc": 0.5251981227786083,
+        "n": 2181,
+        "n_pos": 79,
+        "auroc_lo": 0.9290582097250898,
+        "auroc_hi": 0.9736799951993268
+      },
+      "paced": {
+        "auroc": 0.9161619486504279,
+        "auprc": 0.7501470591315691,
+        "n": 2198,
+        "n_pos": 28,
+        "auroc_lo": 0.8429798151300668,
+        "auroc_hi": 0.9781110429794418
+      },
+      "normal_ecg": {
+        "auroc": 0.9364303484195866,
+        "auprc": 0.9002408881984859,
+        "n": 2174,
+        "n_pos": 939,
+        "auroc_lo": 0.9262008555671437,
+        "auroc_hi": 0.9459210875811004
+      },
+      "aux_male": {
+        "auroc": 0.8562248240941754,
+        "auprc": 0.8799203220340526,
+        "n": 3992,
+        "n_pos": 2215,
+        "auroc_lo": 0.843222750008913,
+        "auroc_hi": 0.8684203502699137
+      },
+      "aux_age_gt40": {
+        "auroc": 0.918830751186275,
+        "auprc": 0.9910158605550614,
+        "n": 3992,
+        "n_pos": 3649,
+        "auroc_lo": 0.9033533538571046,
+        "auroc_hi": 0.933471677105412
+      },
+      "aux_age_gt60": {
+        "auroc": 0.8020424578890921,
+        "auprc": 0.8510472853461761,
+        "n": 3992,
+        "n_pos": 2420,
+        "auroc_lo": 0.7871656786620357,
+        "auroc_hi": 0.8174813453108909
+      },
+      "aux_age_gt75": {
+        "auroc": 0.8086823269633525,
+        "auprc": 0.5127541720979466,
+        "n": 3992,
+        "n_pos": 809,
+        "auroc_lo": 0.7897299545984915,
+        "auroc_hi": 0.8274621302634166
+      },
+      "aux_ecg_page": {
+        "auroc": 0.999560788243153,
+        "auprc": 0.9999483261412294,
+        "n": 9982,
+        "n_pos": 8982,
+        "auroc_lo": null,
+        "auroc_hi": null
+      }
+    },
+    "test_varied": {
+      "omi": {
+        "auroc": 0.8798638924163981,
+        "auprc": 0.46788446992894916,
+        "n": 793,
+        "n_pos": 87,
+        "auroc_lo": 0.8449435207656214,
+        "auroc_hi": 0.9089408031557056
+      },
+      "lvsd": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "shd": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "lv_wall_thick": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "hcm": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "amyloid": {
+        "auroc": null,
+        "auprc": null,
+        "n": 0,
+        "n_pos": 0,
+        "auroc_lo": null,
+        "auroc_hi": null
+      },
+      "af_risk_1y": {
+        "auroc": 0.7070352959923513,
+        "auprc": 0.10296097784138607,
+        "n": 4783,
+        "n_pos": 163,
+        "auroc_lo": 0.6656580792581486,
+        "auroc_hi": 0.7471398690071169
+      },
+      "af_risk_5y": {
+        "auroc": 0.7092508136778237,
+        "auprc": 0.2669283772249309,
+        "n": 1378,
+        "n_pos": 164,
+        "auroc_lo": 0.6649534637068142,
+        "auroc_hi": 0.7512872143496049
+      },
+      "acute_mi": {
+        "auroc": 0.8387724414365325,
+        "auprc": 0.5801424948643685,
+        "n": 1794,
+        "n_pos": 283,
+        "auroc_lo": 0.8119018375114826,
+        "auroc_hi": 0.864178583375968
+      },
+      "acute_mi_pattern": {
+        "auroc": 0.9430939226519337,
+        "auprc": 0.3606203356182571,
+        "n": 1824,
+        "n_pos": 14,
+        "auroc_lo": 0.9085416577955056,
+        "auroc_hi": 0.9745427990723498
+      },
+      "mi_any": {
+        "auroc": 0.9299732451021777,
+        "auprc": 0.7957647217485003,
+        "n": 2039,
+        "n_pos": 391,
+        "auroc_lo": 0.9181664619703763,
+        "auroc_hi": 0.9427861800828989
+      },
+      "ischemic_sttc": {
+        "auroc": 0.9502897102897103,
+        "auprc": 0.7525767092570942,
+        "n": 2198,
+        "n_pos": 273,
+        "auroc_lo": 0.9385103121952378,
+        "auroc_hi": 0.9609029337787564
+      },
+      "lvh": {
+        "auroc": 0.9041566808846897,
+        "auprc": 0.523299587624464,
+        "n": 2136,
+        "n_pos": 177,
+        "auroc_lo": 0.8833193087187019,
+        "auroc_hi": 0.9242323026013882
+      },
+      "low_voltage": {
+        "auroc": 0.9033639143730887,
+        "auprc": 0.12731398463024296,
+        "n": 2198,
+        "n_pos": 18,
+        "auroc_lo": 0.8258321067947096,
+        "auroc_hi": 0.9578779384197229
+      },
+      "afib_flutter": {
+        "auroc": 0.9675936389121409,
+        "auprc": 0.8236478574907375,
+        "n": 7188,
+        "n_pos": 361,
+        "auroc_lo": 0.9556481794251829,
+        "auroc_hi": 0.9788285978075716
+      },
+      "lbbb": {
+        "auroc": 0.9972878662244333,
+        "auprc": 0.8328968995347843,
+        "n": 2198,
+        "n_pos": 54,
+        "auroc_lo": 0.9953517252281238,
+        "auroc_hi": 0.9988978546745306
+      },
+      "rbbb": {
+        "auroc": 0.9959577114427861,
+        "auprc": 0.8265722824702966,
+        "n": 2198,
+        "n_pos": 54,
+        "auroc_lo": 0.9935145832578111,
+        "auroc_hi": 0.9980048136212694
+      },
+      "av_block_1": {
+        "auroc": 0.9284225993327633,
+        "auprc": 0.38332758522053206,
+        "n": 2181,
+        "n_pos": 79,
+        "auroc_lo": 0.90559473348336,
+        "auroc_hi": 0.951001734204689
+      },
+      "paced": {
+        "auroc": 0.8960171165240289,
+        "auprc": 0.709801037973251,
+        "n": 2198,
+        "n_pos": 28,
+        "auroc_lo": 0.8186018544681686,
+        "auroc_hi": 0.9617171806732353
+      },
+      "normal_ecg": {
+        "auroc": 0.9255008989665119,
+        "auprc": 0.8834682590980723,
+        "n": 2174,
+        "n_pos": 939,
+        "auroc_lo": 0.9145008449281805,
+        "auroc_hi": 0.9356023492540583
+      },
+      "aux_male": {
+        "auroc": 0.842947824662003,
+        "auprc": 0.8640578707530125,
+        "n": 3992,
+        "n_pos": 2215,
+        "auroc_lo": 0.8304852476543898,
+        "auroc_hi": 0.8557669092663723
+      },
+      "aux_age_gt40": {
+        "auroc": 0.8846738632813655,
+        "auprc": 0.9853749342358615,
+        "n": 3992,
+        "n_pos": 3649,
+        "auroc_lo": 0.8646448357749569,
+        "auroc_hi": 0.9038442411118934
+      },
+      "aux_age_gt60": {
+        "auroc": 0.782774746072803,
+        "auprc": 0.8339655432665201,
+        "n": 3992,
+        "n_pos": 2420,
+        "auroc_lo": 0.7669186643565291,
+        "auroc_hi": 0.7988719513786507
+      },
+      "aux_age_gt75": {
+        "auroc": 0.7906214915688917,
+        "auprc": 0.4769686701638072,
+        "n": 3992,
+        "n_pos": 809,
+        "auroc_lo": 0.7730279257746431,
+        "auroc_hi": 0.8103649387061035
+      },
+      "aux_ecg_page": {
+        "auroc": 0.9979717212202182,
+        "auprc": 0.9997432651298593,
+        "n": 9982,
+        "n_pos": 8982,
+        "auroc_lo": null,
+        "auroc_hi": null
+      }
+    }
+  },
+  "probes": {
+    "val_by_dataset": {
+      "afib_flutter": {
+        "mimic_iv_ecg": {
+          "auroc": 0.9919478061340481,
+          "auprc": 0.9076305853251261,
+          "n": 4906,
+          "n_pos": 201
+        },
+        "ptbxl": {
+          "auroc": 0.9894912274043997,
+          "auprc": 0.9171896031901352,
+          "n": 2183,
+          "n_pos": 156
+        }
+      },
+      "aux_male": {
+        "chongqing": {
+          "auroc": 0.8894571379200785,
+          "auprc": 0.9227342190081365,
+          "n": 1729,
+          "n_pos": 1037
+        },
+        "ptbxl": {
+          "auroc": 0.8719715882822678,
+          "auprc": 0.8816149201759498,
+          "n": 2183,
+          "n_pos": 1133
+        }
+      },
+      "aux_age_gt40": {
+        "chongqing": {
+          "auroc": 0.813041844873425,
+          "auprc": 0.9939286753638966,
+          "n": 1729,
+          "n_pos": 1688
+        },
+        "ptbxl": {
+          "auroc": 0.932421667551779,
+          "auprc": 0.9883514226234708,
+          "n": 2183,
+          "n_pos": 1883
+        }
+      },
+      "aux_age_gt60": {
+        "chongqing": {
+          "auroc": 0.7598775621689666,
+          "auprc": 0.8432187870537178,
+          "n": 1729,
+          "n_pos": 1136
+        },
+        "ptbxl": {
+          "auroc": 0.8703626299428192,
+          "auprc": 0.8824091834295794,
+          "n": 2183,
+          "n_pos": 1189
+        }
+      },
+      "aux_age_gt75": {
+        "chongqing": {
+          "auroc": 0.7429861463337013,
+          "auprc": 0.3339362837604635,
+          "n": 1729,
+          "n_pos": 277
+        },
+        "ptbxl": {
+          "auroc": 0.8514792616162914,
+          "auprc": 0.5906628137190164,
+          "n": 2183,
+          "n_pos": 461
+        }
+      }
+    },
+    "test_by_dataset": {
+      "afib_flutter": {
+        "mimic_iv_ecg": {
+          "auroc": 0.9800387978007752,
+          "auprc": 0.855302383061741,
+          "n": 4990,
+          "n_pos": 204,
+          "auroc_lo": 0.9698942149150005,
+          "auroc_hi": 0.9891506547646951
+        },
+        "ptbxl": {
+          "auroc": 0.9824614510808676,
+          "auprc": 0.9025169556935366,
+          "n": 2198,
+          "n_pos": 157,
+          "auroc_lo": 0.9692900070266675,
+          "auroc_hi": 0.9927082791085868
+        }
+      },
+      "aux_male": {
+        "chongqing": {
+          "auroc": 0.8832279455022187,
+          "auprc": 0.9181354956121297,
+          "n": 1794,
+          "n_pos": 1083,
+          "auroc_lo": 0.8674944597098153,
+          "auroc_hi": 0.8989011372206874
+        },
+        "ptbxl": {
+          "auroc": 0.8622339050245627,
+          "auprc": 0.8651180867250202,
+          "n": 2198,
+          "n_pos": 1132,
+          "auroc_lo": 0.8454641202671925,
+          "auroc_hi": 0.8778358584936204
+        }
+      },
+      "aux_age_gt40": {
+        "chongqing": {
+          "auroc": 0.8210039061827817,
+          "auprc": 0.9957027589023189,
+          "n": 1794,
+          "n_pos": 1761,
+          "auroc_lo": 0.7517591762917128,
+          "auroc_hi": 0.8796163701181221
+        },
+        "ptbxl": {
+          "auroc": 0.9296422225259704,
+          "auprc": 0.9870531807677526,
+          "n": 2198,
+          "n_pos": 1888,
+          "auroc_lo": 0.9153951636104811,
+          "auroc_hi": 0.9435595172986999
+        }
+      },
+      "aux_age_gt60": {
+        "chongqing": {
+          "auroc": 0.7404889170008828,
+          "auprc": 0.8430016996654235,
+          "n": 1794,
+          "n_pos": 1189,
+          "auroc_lo": 0.7138987303857945,
+          "auroc_hi": 0.7626817542166447
+        },
+        "ptbxl": {
+          "auroc": 0.8563875142076838,
+          "auprc": 0.8719064057180812,
+          "n": 2198,
+          "n_pos": 1231,
+          "auroc_lo": 0.8378903106406675,
+          "auroc_hi": 0.8739477392273067
+        }
+      },
+      "aux_age_gt75": {
+        "chongqing": {
+          "auroc": 0.770917660043659,
+          "auprc": 0.4263835279004882,
+          "n": 1794,
+          "n_pos": 301,
+          "auroc_lo": 0.7401530336202103,
+          "auroc_hi": 0.7981457612512379
+        },
+        "ptbxl": {
+          "auroc": 0.8432139029958534,
+          "auprc": 0.607713078447275,
+          "n": 2198,
+          "n_pos": 508,
+          "auroc_lo": 0.820584418427253,
+          "auroc_hi": 0.8673130204769715
+        }
+      }
+    },
+    "probes": {
+      "source": {
+        "split": "val",
+        "flag_above": 0.7,
+        "min_rows": 20,
+        "tasks": {
+          "afib_flutter": [
+            {
+              "datasets": [
+                "mimic_iv_ecg",
+                "ptbxl"
+              ],
+              "n": [
+                4705,
+                2027
+              ],
+              "auroc": 0.5616809626891377,
+              "separation": 0.5616809626891377,
+              "flag": false
+            }
+          ],
+          "aux_male": [
+            {
+              "datasets": [
+                "chongqing",
+                "ptbxl"
+              ],
+              "n": [
+                692,
+                1050
+              ],
+              "auroc": 0.46198596201486375,
+              "separation": 0.5380140379851363,
+              "flag": false
+            }
+          ],
+          "aux_age_gt40": [
+            {
+              "datasets": [
+                "chongqing",
+                "ptbxl"
+              ],
+              "n": [
+                41,
+                300
+              ],
+              "auroc": 0.16203252032520324,
+              "separation": 0.8379674796747968,
+              "flag": true
+            }
+          ],
+          "aux_age_gt60": [
+            {
+              "datasets": [
+                "chongqing",
+                "ptbxl"
+              ],
+              "n": [
+                593,
+                994
+              ],
+              "auroc": 0.3178938725099332,
+              "separation": 0.6821061274900668,
+              "flag": false
+            }
+          ],
+          "aux_age_gt75": [
+            {
+              "datasets": [
+                "chongqing",
+                "ptbxl"
+              ],
+              "n": [
+                1452,
+                1722
+              ],
+              "auroc": 0.3965110400808849,
+              "separation": 0.6034889599191151,
+              "flag": false
+            }
+          ]
+        },
+        "flagged": [
+          {
+            "task": "aux_age_gt40",
+            "datasets": [
+              "chongqing",
+              "ptbxl"
+            ],
+            "separation": 0.8379674796747968
+          }
+        ]
+      },
+      "omi": {
+        "task": "omi",
+        "split": "val",
+        "probe_dataset": "ptbxl",
+        "reference_dataset": "chongqing",
+        "groups": {
+          "ptbxl_presumptive_negative": {
+            "n": 1495,
+            "median_probability": 0.00588023020316486,
+            "band_share": {
+              "low": 0.945819397993311,
+              "intermediate": 0.05016722408026756,
+              "high": 0.004013377926421404
+            },
+            "auroc_vs_reference": 0.2436244233433651
+          },
+          "ptbxl_acute_mi_pattern": {
+            "n": 11,
+            "median_probability": 0.2055341327399077,
+            "band_share": {
+              "low": 0.0,
+              "intermediate": 0.5454545454545454,
+              "high": 0.45454545454545453
+            },
+            "auroc_vs_reference": 0.8699130914608911
+          },
+          "reference_negative": {
+            "n": 659,
+            "median_probability": 0.024291121798341468,
+            "band_share": {
+              "low": 0.6813353566009105,
+              "intermediate": 0.22154779969650987,
+              "high": 0.09711684370257967
+            }
+          }
+        },
+        "flags": [
+          "presumptive negatives are separated from the reference"
+        ],
+        "how_to_read": "PTB-XL rows here have no OMI label and are not part of OMI metrics, calibration or thresholds. If the head reads the ECG, PTB-XL acute MI pattern rows score clearly above the Chongqing negatives (auroc_vs_reference well above 0.5, a visible share in the high band) and PTB-XL presumptive negatives score about like the Chongqing negatives. If the head learned that PTB-XL means negative, both PTB-XL groups sit in the low band whatever the ECG shows. Some difference is real: Chongqing negatives are patients referred for angiography, PTB-XL presumptive negatives are mostly routine ECGs."
+      },
+      "train_gap": {
+        "train_rows": 5000,
+        "seed": 0,
+        "tasks": {
+          "omi": {
+            "train": {
+              "auroc": 0.964000968136906,
+              "n": 2480,
+              "n_pos": 58,
+              "loss": 0.08396589731257832
+            },
+            "val": {
+              "auroc": 0.8742551537806729,
+              "n": 741,
+              "n_pos": 82,
+              "loss": 0.24630286118841452
+            },
+            "auroc_gap": 0.08974581435623308,
+            "loss_gap": 0.16233696387583618
+          },
+          "af_risk_1y": {
+            "train": {
+              "auroc": 0.699180585296217,
+              "n": 1776,
+              "n_pos": 375,
+              "loss": 0.5148914178508691
+            },
+            "val": {
+              "auroc": 0.750254331408263,
+              "n": 4702,
+              "n_pos": 200,
+              "loss": 0.3861501300355945
+            },
+            "auroc_gap": -0.05107374611204607,
+            "loss_gap": -0.1287412878152746
+          },
+          "af_risk_5y": {
+            "train": {
+              "auroc": 0.7517353619293032,
+              "n": 809,
+              "n_pos": 442,
+              "loss": 0.6015312298453058
+            },
+            "val": {
+              "auroc": 0.7543408657102396,
+              "n": 1410,
+              "n_pos": 218,
+              "loss": 0.7829774556573467
+            },
+            "auroc_gap": -0.00260550378093638,
+            "loss_gap": 0.18144622581204084
+          },
+          "acute_mi": {
+            "train": {
+              "auroc": 0.8896325679755706,
+              "n": 1396,
+              "n_pos": 193,
+              "loss": 0.3242977157287944
+            },
+            "val": {
+              "auroc": 0.8879675690816946,
+              "n": 1729,
+              "n_pos": 263,
+              "loss": 0.3362911543419519
+            },
+            "auroc_gap": 0.0016649988938759464,
+            "loss_gap": 0.011993438613157492
+          },
+          "acute_mi_pattern": {
+            "train": {
+              "auroc": 0.9908889930997522,
+              "n": 1368,
+              "n_pos": 11,
+              "loss": 0.014550319095543114
+            },
+            "val": {
+              "auroc": 0.9821311392660642,
+              "n": 1812,
+              "n_pos": 11,
+              "loss": 0.01903158462625702
+            },
+            "auroc_gap": 0.00875785383368799,
+            "loss_gap": 0.004481265530713905
+          },
+          "mi_any": {
+            "train": {
+              "auroc": 0.9788006262337485,
+              "n": 1540,
+              "n_pos": 295,
+              "loss": 0.150529475720182
+            },
+            "val": {
+              "auroc": 0.9590227382680213,
+              "n": 2033,
+              "n_pos": 390,
+              "loss": 0.19802936236772437
+            },
+            "auroc_gap": 0.019777887965727214,
+            "loss_gap": 0.04749988664754237
+          },
+          "ischemic_sttc": {
+            "train": {
+              "auroc": 0.9732963185304594,
+              "n": 1662,
+              "n_pos": 229,
+              "loss": 0.14833623105089297
+            },
+            "val": {
+              "auroc": 0.9605149721248347,
+              "n": 2179,
+              "n_pos": 274,
+              "loss": 0.1645945792919537
+            },
+            "auroc_gap": 0.012781346405624672,
+            "loss_gap": 0.016258348241060733
+          },
+          "lvh": {
+            "train": {
+              "auroc": 0.9548881943220708,
+              "n": 1623,
+              "n_pos": 146,
+              "loss": 0.1427104944348252
+            },
+            "val": {
+              "auroc": 0.9527006514451963,
+              "n": 2103,
+              "n_pos": 163,
+              "loss": 0.1335879628233332
+            },
+            "auroc_gap": 0.002187542876874504,
+            "loss_gap": -0.009122531611491985
+          },
+          "low_voltage": {
+            "train": {
+              "auroc": 0.9165199207572089,
+              "n": 1663,
+              "n_pos": 11,
+              "loss": 0.0351273031897284
+            },
+            "val": {
+              "auroc": 0.9098161299737328,
+              "n": 2183,
+              "n_pos": 19,
+              "loss": 0.043268134476140085
+            },
+            "auroc_gap": 0.006703790783476049,
+            "loss_gap": 0.008140831286411687
+          },
+          "afib_flutter": {
+            "train": {
+              "auroc": 0.9913561687963063,
+              "n": 3604,
+              "n_pos": 268,
+              "loss": 0.054241410562270595
+            },
+            "val": {
+              "auroc": 0.9911547506703215,
+              "n": 7089,
+              "n_pos": 357,
+              "loss": 0.045077496861077725
+            },
+            "auroc_gap": 0.0002014181259847314,
+            "loss_gap": -0.00916391370119287
+          },
+          "lbbb": {
+            "train": {
+              "auroc": 0.999383096853794,
+              "n": 1663,
+              "n_pos": 42,
+              "loss": 0.009655595000453132
+            },
+            "val": {
+              "auroc": 0.984612842057652,
+              "n": 2183,
+              "n_pos": 54,
+              "loss": 0.028281178118543852
+            },
+            "auroc_gap": 0.014770254796142024,
+            "loss_gap": 0.01862558311809072
+          },
+          "rbbb": {
+            "train": {
+              "auroc": 0.9984133126934985,
+              "n": 1663,
+              "n_pos": 48,
+              "loss": 0.018311163249488394
+            },
+            "val": {
+              "auroc": 0.9958475734791524,
+              "n": 2183,
+              "n_pos": 55,
+              "loss": 0.02634244252115754
+            },
+            "auroc_gap": 0.0025657392143461077,
+            "loss_gap": 0.008031279271669148
+          },
+          "av_block_1": {
+            "train": {
+              "auroc": 0.9851061830482991,
+              "n": 1633,
+              "n_pos": 68,
+              "loss": 0.06338459594686932
+            },
+            "val": {
+              "auroc": 0.9698833573833574,
+              "n": 2159,
+              "n_pos": 80,
+              "loss": 0.07469629067739049
+            },
+            "auroc_gap": 0.015222825664941708,
+            "loss_gap": 0.011311694730521168
+          },
+          "paced": {
+            "train": {
+              "auroc": 0.9799256223436551,
+              "n": 1663,
+              "n_pos": 16,
+              "loss": 0.014360068559527008
+            },
+            "val": {
+              "auroc": 0.9832708993692569,
+              "n": 2183,
+              "n_pos": 29,
+              "loss": 0.014018438929423994
+            },
+            "auroc_gap": -0.003345277025601834,
+            "loss_gap": -0.00034162963010301445
+          },
+          "normal_ecg": {
+            "train": {
+              "auroc": 0.9705221895815955,
+              "n": 1643,
+              "n_pos": 707,
+              "loss": 0.22452573212179575
+            },
+            "val": {
+              "auroc": 0.944391484511858,
+              "n": 2154,
+              "n_pos": 926,
+              "loss": 0.31259324359055896
+            },
+            "auroc_gap": 0.02613070506973758,
+            "loss_gap": 0.08806751146876321
+          },
+          "aux_male": {
+            "train": {
+              "auroc": 0.8867910447761193,
+              "n": 3059,
+              "n_pos": 1675,
+              "loss": 0.4278269153893499
+            },
+            "val": {
+              "auroc": 0.8804927859814716,
+              "n": 3912,
+              "n_pos": 2170,
+              "loss": 0.4327593193734513
+            },
+            "auroc_gap": 0.0062982587946476265,
+            "loss_gap": 0.004932403984101386
+          },
+          "aux_age_gt40": {
+            "train": {
+              "auroc": 0.9068610024884466,
+              "n": 3059,
+              "n_pos": 2813,
+              "loss": 0.17145144987496816
+            },
+            "val": {
+              "auroc": 0.9273604328120548,
+              "n": 3912,
+              "n_pos": 3571,
+              "loss": 0.16765588352921063
+            },
+            "auroc_gap": -0.020499430323608236,
+            "loss_gap": -0.003795566345757534
+          },
+          "aux_age_gt60": {
+            "train": {
+              "auroc": 0.8155652391007372,
+              "n": 3059,
+              "n_pos": 1783,
+              "loss": 0.5128002312673221
+            },
+            "val": {
+              "auroc": 0.8298684879159299,
+              "n": 3912,
+              "n_pos": 2325,
+              "loss": 0.4915041311717425
+            },
+            "auroc_gap": -0.014303248815192737,
+            "loss_gap": -0.021296100095579584
+          },
+          "aux_age_gt75": {
+            "train": {
+              "auroc": 0.8127748336903824,
+              "n": 3059,
+              "n_pos": 525,
+              "loss": 0.36294554923078926
+            },
+            "val": {
+              "auroc": 0.8121696780924961,
+              "n": 3912,
+              "n_pos": 738,
+              "loss": 0.38278971015033414
+            },
+            "auroc_gap": 0.0006051555978863199,
+            "loss_gap": 0.019844160919544884
+          }
+        },
+        "mean_auroc_gap": 0.006083494016936857
+      },
+      "omi_photo": {
+        "task": "omi",
+        "split": "val",
+        "probe_dataset": "ptbxl",
+        "reference_dataset": "chongqing",
+        "groups": {
+          "ptbxl_presumptive_negative": {
+            "n": 1495,
+            "median_probability": 0.006470681014413294,
+            "band_share": {
+              "low": 0.9357859531772575,
+              "intermediate": 0.05752508361204013,
+              "high": 0.006688963210702341
+            },
+            "auroc_vs_reference": 0.24631320385097516
+          },
+          "ptbxl_acute_mi_pattern": {
+            "n": 11,
+            "median_probability": 0.27128910133058753,
+            "band_share": {
+              "low": 0.0,
+              "intermediate": 0.36363636363636365,
+              "high": 0.6363636363636364
+            },
+            "auroc_vs_reference": 0.8740515933232169
+          },
+          "reference_negative": {
+            "n": 659,
+            "median_probability": 0.028186658796052595,
+            "band_share": {
+              "low": 0.6479514415781487,
+              "intermediate": 0.2473444613050076,
+              "high": 0.1047040971168437
+            }
+          }
+        },
+        "flags": [
+          "presumptive negatives are separated from the reference"
+        ],
+        "how_to_read": "PTB-XL rows here have no OMI label and are not part of OMI metrics, calibration or thresholds. If the head reads the ECG, PTB-XL acute MI pattern rows score clearly above the Chongqing negatives (auroc_vs_reference well above 0.5, a visible share in the high band) and PTB-XL presumptive negatives score about like the Chongqing negatives. If the head learned that PTB-XL means negative, both PTB-XL groups sit in the low band whatever the ECG shows. Some difference is real: Chongqing negatives are patients referred for angiography, PTB-XL presumptive negatives are mostly routine ECGs."
+      }
+    },
+    "rendering": "clean"
+  },
+  "probes_note": null,
+  "seconds": 2002.4530290050025,
+  "files": {
+    "onnx": "runs/image_cpu_convnext_atto/export/model.onnx",
+    "meta": "runs/image_cpu_convnext_atto/export/model_meta.json",
+    "report": "runs/image_cpu_convnext_atto/export/export_report.json",
+    "logits": "runs/image_cpu_convnext_atto/export_logits.npz"
+  }
+}
