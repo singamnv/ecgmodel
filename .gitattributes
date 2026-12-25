@@ -1,0 +1,10 @@
+# Keep text files with LF line endings on every system. Several checks compare file hashes
+# (the model metadata against reports/export_report.json), so a Windows checkout must not
+# rewrite line endings.
+* text=auto eol=lf
+*.onnx binary
+*.wasm binary
+*.png binary
+*.jpg binary
+*.npz binary
+*.pth binary

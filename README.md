@@ -316,6 +316,18 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m ecgai.serve --host 127.0.0.1 --port 8000     # open http://127.0.0.1:8000
 ```
 
+On Windows (PowerShell) the same steps are:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m ecgai.serve --host 127.0.0.1 --port 8000
+```
+
+The project was built and tested on Linux only. The page and the server use nothing specific
+to Linux, but they have not been run on Windows. For training and export on a Windows machine
+use WSL2 (Ubuntu), where every command in this README runs as written.
+
 Paste, drop, or choose a picture, or click one of the four sample ECGs under the upload box.
 The samples are PTB-XL test recordings picked by their cardiologist label, not by the model's
 answer, so the model can disagree with a caption.
@@ -436,14 +448,26 @@ validation and test patient and nearly every training patient with a positive la
 index ECGs.
 The GPU config has not been run here, so its training time and results are not known.
 
+Before a long run, check that PyTorch sees the GPU:
+`.venv/bin/python -c "import torch; print(torch.__version__, torch.cuda.is_available())"`.
+If it prints `False`, install the CUDA build of PyTorch that the selector on pytorch.org gives
+for your card (the RTX 50 series needs a build for CUDA 12.8 or newer). Then start with the
+short trial named at the top of `configs/image_gpu.yaml`.
+
 ### Adding EchoNext (LV systolic dysfunction, structural disease, wall thickness)
 
 1. Create a PhysioNet account and sign the data use agreement at
    https://physionet.org/content/echonext/ (no training course needed).
-2. Download the files into `data/raw/echonext/`.
+2. Download the files into `data/raw/echonext/`, with the ZIP link in the "Files" section of
+   that page or with the usual PhysioNet command (not run here; it asks for your password):
+   `wget -r -N -c -np -nH --cut-dirs=3 -P data/raw/echonext --user YOUR_USERNAME --ask-password https://physionet.org/files/echonext/1.1.1/`
+   `EchoNext_metadata_100k.csv` and the three `EchoNext_<split>_waveforms.npy` files must end
+   up directly in `data/raw/echonext/`. The agreement is personal: keep the files on your own
+   machine.
 3. `.venv/bin/python -m ecgai.data.echonext --src data/raw/echonext --out data/processed/echonext`
 4. Add `data/processed/echonext` to `stores:` in `configs/signal_teacher.yaml` and in the image
-   config you train, then retrain the teacher first and the image model after it.
+   config you train (the line is there as a comment in both), then retrain the teacher first
+   and the image model after it.
 
 The adapter was written from the published file description and tested on synthetic files
 only. EchoNext waveforms are stored z-scored and clipped; the adapter restores millivolts with
